@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Administración · Asistencia</title>
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body>
+
+  <!-- ===================== LOGIN ===================== -->
+  <section id="view-login" hidden>
+    <div class="login-box panel">
+      <h1>Administración</h1>
+      <p class="muted">Ingresá con tu usuario de encargado/a.</p>
+      <form id="form-login">
+        <label>Usuario <input name="username" autocomplete="username" required></label>
+        <label>Contraseña <input name="password" type="password" autocomplete="current-password" required></label>
+        <button class="btn" type="submit">Ingresar</button>
+      </form>
+      <div id="login-msg"></div>
+      <p class="small"><a href="/">← Volver al fichaje</a></p>
+    </div>
+  </section>
+
+  <!-- ===================== APP ===================== -->
+  <section id="view-app" hidden>
+    <header class="admin-header">
+      <h1 id="app-title">Asistencia</h1>
+      <div class="user">
+        <span id="user-name"></span>
+        <button id="btn-logout" class="btn btn-secondary btn-small" type="button">Salir</button>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab" role="tab" data-tab="hoy" type="button">Hoy</button>
+      <button class="tab" role="tab" data-tab="reportes" type="button">Reportes</button>
+      <button class="tab" role="tab" data-tab="empleados" type="button">Empleados</button>
+      <button class="tab" role="tab" data-tab="cuenta" type="button">Cuenta</button>
+    </nav>
+
+    <div class="container">
+      <div id="flash" role="status" aria-live="polite"></div>
+
+      <!-- ---------- HOY ---------- -->
+      <section id="tab-hoy" class="tab-panel" hidden>
+        <div class="stats">
+          <div class="stat"><div class="value" id="count-adentro">–</div><div class="label">Trabajando ahora</div></div>
+          <div class="stat"><div class="value" id="count-salio">–</div><div class="label">Ya se retiraron</div></div>
+          <div class="stat"><div class="value" id="count-sin">–</div><div class="label">Sin registro hoy</div></div>
+        </div>
+
+        <div class="panel" id="incomplete-box" hidden>
+          <div class="panel-head">
+            <h2>⚠️ Registros sin salida</h2>
+            <span class="muted small">Últimos 31 días · alguien se olvidó de marcar la salida</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Fecha</th><th>Empleado</th><th>Entrada</th><th></th></tr></thead>
+              <tbody id="incomplete-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h2>Hoy · <span id="today-date"></span></h2>
+            <button class="btn btn-secondary btn-small" id="btn-refresh-today" type="button">↻ Actualizar</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Empleado</th><th>Estado</th><th>Entrada</th><th>Salida</th><th class="num">Horas</th><th>Registros del día</th></tr></thead>
+              <tbody id="today-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ---------- REPORTES ---------- -->
+      <section id="tab-reportes" class="tab-panel" hidden>
+        <div class="panel no-print">
+          <form id="form-report" class="filters">
+            <label>Desde <input type="date" name="from" required></label>
+            <label>Hasta <input type="date" name="to" required></label>
+            <label>Empleado
+              <select name="employee_id" id="report-employee"><option value="">Todos</option></select>
+            </label>
+            <button class="btn" type="submit">Ver reporte</button>
+          </form>
+          <div class="quick">
+            <button class="btn btn-secondary btn-small" type="button" data-range="today">Hoy</button>
+            <button class="btn btn-secondary btn-small" type="button" data-range="yesterday">Ayer</button>
+            <button class="btn btn-secondary btn-small" type="button" data-range="week">Esta semana</button>
+            <button class="btn btn-secondary btn-small" type="button" data-range="lastweek">Semana pasada</button>
+            <button class="btn btn-secondary btn-small" type="button" data-range="month">Este mes</button>
+            <button class="btn btn-secondary btn-small" type="button" data-range="lastmonth">Mes pasado</button>
+          </div>
+        </div>
+
+        <div id="report-out" hidden>
+          <h2 id="report-title"></h2>
+          <div class="stats">
+            <div class="stat"><div class="value" id="tot-hours">–</div><div class="label">Horas trabajadas</div></div>
+            <div class="stat"><div class="value" id="tot-records">–</div><div class="label">Registros</div></div>
+            <div class="stat"><div class="value" id="tot-employees">–</div><div class="label">Empleados</div></div>
+            <div class="stat"><div class="value" id="tot-incomplete">–</div><div class="label">Sin salida</div></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2>Resumen por empleado</h2>
+              <div class="no-print">
+                <button class="btn btn-secondary btn-small" type="button" data-csv="resumen">⬇ Excel (CSV)</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Empleado</th><th>Documento</th><th class="num">Días</th><th class="num">Registros</th><th class="num">Horas</th><th class="num">Promedio/día</th><th class="num">Sin salida</th></tr></thead>
+                <tbody id="summary-body"></tbody>
+                <tfoot id="summary-foot"></tfoot>
+              </table>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2>Detalle de registros</h2>
+              <div class="no-print quick">
+                <button class="btn btn-small" type="button" id="btn-add-record">+ Agregar registro</button>
+                <button class="btn btn-secondary btn-small" type="button" data-csv="detalle">⬇ Excel (CSV)</button>
+                <button class="btn btn-secondary btn-small" type="button" id="btn-print">🖨 Imprimir</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Fecha</th><th>Empleado</th><th>Entrada</th><th>Salida</th><th class="num">Horas</th><th>Estado</th><th>Ubicación</th><th>Nota</th><th></th></tr></thead>
+                <tbody id="detail-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ---------- EMPLEADOS ---------- -->
+      <section id="tab-empleados" class="tab-panel" hidden>
+        <div class="panel">
+          <h2>Agregar empleado</h2>
+          <form id="form-employee" class="form-inline" autocomplete="off">
+            <label>Nombre y apellido <input name="name" required maxlength="100"></label>
+            <label>Documento <input name="document" required maxlength="20" inputmode="numeric"></label>
+            <label>PIN (4 a 6 números) <input name="pin" required maxlength="6" inputmode="numeric" pattern="\d{4,6}"></label>
+            <button class="btn" type="submit">Agregar</button>
+          </form>
+          <p class="muted small">Cada empleado ficha con su documento y su PIN. Comunicale el PIN en persona.</p>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>Empleados</h2></div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Nombre</th><th>Documento</th><th>Estado</th><th class="num">Registros</th><th></th></tr></thead>
+              <tbody id="employees-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ---------- CUENTA ---------- -->
+      <section id="tab-cuenta" class="tab-panel" hidden>
+        <div class="panel login-box">
+          <h2>Cambiar contraseña</h2>
+          <form id="form-password">
+            <label>Contraseña actual <input name="current" type="password" autocomplete="current-password" required></label>
+            <label>Nueva contraseña (mín. 8 caracteres) <input name="next" type="password" autocomplete="new-password" minlength="8" required></label>
+            <label>Repetir nueva contraseña <input name="repeat" type="password" autocomplete="new-password" minlength="8" required></label>
+            <button class="btn" type="submit">Guardar</button>
+          </form>
+        </div>
+      </section>
+    </div>
+  </section>
+
+  <!-- ===================== DIÁLOGOS ===================== -->
+  <dialog id="dlg-record">
+    <form id="form-record" method="dialog">
+      <h2 id="dlg-record-title">Registro</h2>
+      <label id="record-employee-wrap">Empleado <select name="employee_id" id="record-employee"></select></label>
+      <p id="record-employee-name" class="muted"></p>
+      <label>Entrada <input type="datetime-local" name="entry" required></label>
+      <label>Salida <input type="datetime-local" name="exit"></label>
+      <label>Nota / motivo de la corrección <textarea name="note" rows="2" maxlength="500"></textarea></label>
+      <div id="record-msg"></div>
+      <div class="dialog-actions">
+        <button class="btn btn-secondary" type="button" data-close>Cancelar</button>
+        <button class="btn" type="submit" value="save">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-employee">
+    <form id="form-edit-employee" method="dialog" autocomplete="off">
+      <h2>Editar empleado</h2>
+      <label>Nombre y apellido <input name="name" required maxlength="100"></label>
+      <label>Documento <input name="document" required maxlength="20"></label>
+      <label>Nuevo PIN <span class="muted small">(dejar vacío para no cambiarlo)</span> <input name="pin" maxlength="6" inputmode="numeric"></label>
+      <label class="check"><input type="checkbox" name="active"> Activo (puede fichar)</label>
+      <div id="employee-msg"></div>
+      <div class="dialog-actions">
+        <button class="btn btn-secondary" type="button" data-close>Cancelar</button>
+        <button class="btn" type="submit" value="save">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-confirm">
+    <p id="confirm-text"></p>
+    <div class="dialog-actions">
+      <button class="btn btn-secondary" type="button" id="confirm-cancel">Cancelar</button>
+      <button class="btn btn-danger" type="button" id="confirm-ok">Confirmar</button>
+    </div>
+  </dialog>
+
+  <script src="/js/admin.js"></script>
+</body>
+</html>

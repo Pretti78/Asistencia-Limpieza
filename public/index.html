@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#15803d">
+  <title>Fichaje · Asistencia</title>
+  <link rel="stylesheet" href="/css/styles.css">
+</head>
+<body class="kiosk">
+  <main>
+    <header>
+      <h1 id="app-name">Asistencia</h1>
+      <span class="clock-time" id="clock-time">--:--</span>
+      <span class="clock-date" id="clock-date"></span>
+    </header>
+
+    <form id="form-fichar" autocomplete="off" novalidate>
+      <label>Documento
+        <input id="document" name="document" inputmode="numeric" autocomplete="off" maxlength="20" required>
+      </label>
+      <label>PIN
+        <input id="pin" name="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="6" required>
+      </label>
+      <label class="check"><input type="checkbox" id="remember"> Recordar mi documento en este dispositivo</label>
+
+      <div class="actions">
+        <button type="submit" class="btn btn-big btn-entrada" value="entrada">ENTRADA<small>Llegué</small></button>
+        <button type="submit" class="btn btn-big btn-salida" value="salida">SALIDA<small>Me voy</small></button>
+      </div>
+    </form>
+
+    <div id="result" class="result" role="status" aria-live="polite" hidden></div>
+
+    <div class="center">
+      <button type="button" id="btn-history" class="btn-link">Ver mis últimos registros</button>
+    </div>
+
+    <section id="history" class="history" hidden>
+      <h2 class="small muted" id="history-title">Mis últimos registros</h2>
+      <ul id="history-list"></ul>
+    </section>
+  </main>
+
+  <footer><a href="/admin">Administración</a></footer>
+
+  <script src="/js/fichar.js"></script>
+</body>
+</html>

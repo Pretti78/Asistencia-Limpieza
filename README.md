@@ -1,0 +1,142 @@
+# Asistencia Limpieza
+
+App web para registrar la **entrada y salida** del personal de limpieza y sacar **reportes de horas trabajadas**.
+
+- Los empleados fichan desde el celular o desde una tablet fija en el lugar, con su **documento + PIN**.
+- El encargado/a entra a un **panel de administración** para ver quién está trabajando, corregir registros y exportar reportes a Excel.
+
+No maneja turnos: cada persona ya tiene su fecha y horario asignados. La app solo registra cuándo entró y cuándo salió realmente.
+
+---
+
+## Funciones
+
+### Pantalla de fichaje (`/`)
+- Reloj grande con fecha y hora.
+- Botones **ENTRADA** y **SALIDA**, pensados para usar con el dedo.
+- Opción "Recordar mi documento en este dispositivo" para no tipearlo cada vez (el PIN nunca se guarda).
+- Si el navegador lo permite, guarda la **ubicación GPS** del fichaje (opcional: si no hay permiso, igual se registra).
+- "Ver mis últimos registros": cada empleado puede consultar sus últimos 10 fichajes.
+- Validaciones para evitar errores:
+  - No permite dos entradas seguidas ni una salida sin entrada.
+  - No permite marcar la salida en el mismo minuto de la entrada (toque accidental).
+  - Si alguien se olvidó de marcar la salida, después de 16 h (configurable) esa entrada queda como **"Sin salida"** y no le impide fichar al día siguiente.
+  - Bloqueo temporal tras 5 PIN incorrectos.
+
+### Panel de administración (`/admin`)
+- **Hoy**: quién está trabajando, quién ya se fue y quién no fichó, con las horas acumuladas en el día. Además lista los **registros sin salida** de los últimos 31 días para corregirlos con un clic.
+- **Reportes**: por rango de fechas (atajos: hoy, ayer, esta semana, semana pasada, este mes, mes pasado) y por empleado.
+  - Resumen por empleado: días trabajados, registros, horas totales, promedio por día y registros sin salida.
+  - Detalle de cada registro, con ubicación (enlace a Google Maps) y nota.
+  - **Exportar a Excel** (CSV con `;` y acentos correctos) e **imprimir**.
+  - **Agregar, corregir o eliminar** registros a mano. Los registros tocados por un administrador quedan marcados como "Corregido" y pueden llevar una nota con el motivo.
+- **Empleados**: alta, edición, cambio de PIN, activar/desactivar. Un empleado con historial no se puede borrar, solo desactivar, para no perder los registros.
+- **Cuenta**: cambio de contraseña del administrador.
+
+---
+
+## Cómo usarla en tu computadora
+
+Requisito: [Node.js](https://nodejs.org) 22.9 o más nuevo.
+
+```bash
+npm install
+```
+
+```bash
+npm start
+```
+
+Abrí:
+- Fichaje: http://localhost:3000
+- Administración: http://localhost:3000/admin
+
+La primera vez se crea el usuario **admin**. Si no definiste `ADMIN_PASSWORD`, la contraseña se genera sola y **aparece en la consola**: guardala y cambiala desde la pestaña "Cuenta".
+
+### Primeros pasos
+1. Entrá a `/admin` y cargá a los empleados (nombre, documento y un PIN de 4 a 6 números).
+2. Pasale a cada empleado su PIN.
+3. Abrí la pantalla de fichaje en la tablet del lugar o compartí el enlace para que la usen desde el celular.
+
+---
+
+## Configuración
+
+Copiá `.env.example` como `.env` y ajustá lo que necesites:
+
+| Variable | Para qué sirve | Valor por defecto |
+|---|---|---|
+| `PORT` | Puerto HTTP | `3000` |
+| `APP_NAME` | Nombre que se muestra en pantalla | `Asistencia Limpieza` |
+| `APP_TIMEZONE` | Zona horaria de los horarios y reportes | `America/Argentina/Buenos_Aires` |
+| `DB_FILE` | Archivo de la base de datos | `./data/asistencia.db` |
+| `ADMIN_USER` / `ADMIN_PASSWORD` | Administrador inicial (solo la primera vez) | `admin` / generada |
+| `MAX_SHIFT_HOURS` | Horas tras las cuales una entrada sin salida se da por olvidada | `16` |
+| `TRUST_PROXY` | Poner `1` si corre detrás de un hosting con HTTPS | `0` |
+
+### ¿Te olvidaste la contraseña del admin?
+
+```bash
+npm run reset-admin -- admin NuevaClave123
+```
+
+---
+
+## Publicarla en internet
+
+Para que los empleados fichen desde el celular, la app tiene que estar en un servidor con **HTTPS**. El GPS del navegador solo funciona con HTTPS.
+
+Toda la información se guarda en **un solo archivo** (`DB_FILE`), así que el hosting tiene que ofrecer **disco persistente**. Si no, los datos se pierden en cada reinicio.
+
+Opciones:
+
+- **Render / Railway / Fly.io**: crear un servicio web desde este repo con comando de inicio `npm start`, agregar un disco/volumen persistente (por ejemplo montado en `/data`) y definir `DB_FILE=/data/asistencia.db`, `TRUST_PROXY=1` y `ADMIN_PASSWORD`.
+- **Servidor propio (VPS)**: `npm install --omit=dev` y luego `npm start`, idealmente con `pm2` o `systemd` y detrás de Nginx/Caddy con HTTPS.
+- **Docker**:
+
+  ```bash
+  docker build -t asistencia-limpieza .
+  ```
+
+  ```bash
+  docker run -d -p 3000:3000 -v asistencia-data:/data -e ADMIN_PASSWORD=CambiarEsto -e TRUST_PROXY=1 asistencia-limpieza
+  ```
+
+### Copias de seguridad
+Hacé una copia periódica del archivo de la base (por defecto `data/asistencia.db`). Lo más seguro es copiarlo con la app detenida, o usar:
+
+```bash
+sqlite3 data/asistencia.db ".backup respaldo.db"
+```
+
+---
+
+## Para desarrolladores
+
+```bash
+npm run dev
+```
+
+```bash
+npm test
+```
+
+- **Backend**: Node.js + Express 5 + SQLite (`better-sqlite3`). Las fechas se guardan en UTC y se muestran en `APP_TIMEZONE`.
+- **Frontend**: HTML, CSS y JavaScript sin frameworks ni paso de compilación (`public/`).
+- **Seguridad**: PIN y contraseñas con hash `scrypt`, sesión en cookie `HttpOnly` + `SameSite=Strict`, límite de intentos fallidos y cabeceras CSP.
+
+```
+src/
+  server.js        arranque
+  app.js           armado de Express
+  config.js        variables de entorno
+  db.js            esquema y migraciones SQLite
+  auth.js          hashes, sesiones, límite de intentos
+  time.js          zona horaria y formatos
+  records.js       estados, reportes y CSV
+  validate.js      validaciones
+  routes/public.js API de fichaje
+  routes/admin.js  API del panel
+public/            pantallas (fichaje y administración)
+test/              tests de la API
+```
