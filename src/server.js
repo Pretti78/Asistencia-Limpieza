@@ -4,7 +4,14 @@ const { openDb } = require('./db');
 const { ensureAdmin } = require('./auth');
 const { createApp } = require('./app');
 
+if (config.onRailway && !config.hasVolume && !process.env.DB_FILE) {
+  console.warn('⚠️  ATENCIÓN: no hay un volumen persistente conectado.');
+  console.warn('   Los datos (empleados y registros) se BORRAN en cada deploy.');
+  console.warn('   En Railway: agregá un Volume a este servicio (por ejemplo en /data).');
+}
+
 const db = openDb(config.dbFile);
+console.log(`Base de datos: ${config.dbFile}`);
 
 const created = ensureAdmin(db, { username: config.adminUser, password: config.adminPassword });
 if (created) {

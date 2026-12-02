@@ -6,17 +6,31 @@ function num(value, fallback) {
   return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
+const env = process.env;
+// Railway define estas variables; si hay un volumen conectado, informa dónde está montado.
+const onRailway = Boolean(env.RAILWAY_ENVIRONMENT_NAME || env.RAILWAY_ENVIRONMENT || env.RAILWAY_PROJECT_ID);
+const volumePath = env.RAILWAY_VOLUME_MOUNT_PATH || '';
+
+function defaultDbFile() {
+  if (volumePath) return path.join(volumePath, 'asistencia.db');
+  return path.join(__dirname, '..', 'data', 'asistencia.db');
+}
+
 const config = {
-  port: num(process.env.PORT, 3000),
-  dbFile: process.env.DB_FILE || path.join(__dirname, '..', 'data', 'asistencia.db'),
-  timezone: process.env.APP_TIMEZONE || 'America/Argentina/Buenos_Aires',
-  appName: process.env.APP_NAME || 'Asistencia Limpieza',
+  port: num(env.PORT, 3000),
+  dbFile: env.DB_FILE || defaultDbFile(),
+  timezone: env.APP_TIMEZONE || 'America/Argentina/Buenos_Aires',
+  appName: env.APP_NAME || 'Asistencia Limpieza',
   // Una entrada sin salida más vieja que esto se considera "sin salida" (olvido)
   // y no bloquea una nueva entrada.
-  maxShiftHours: num(process.env.MAX_SHIFT_HOURS, 16),
-  trustProxy: process.env.TRUST_PROXY === '1',
-  adminUser: process.env.ADMIN_USER || 'admin',
-  adminPassword: process.env.ADMIN_PASSWORD || '',
+  maxShiftHours: num(env.MAX_SHIFT_HOURS, 16),
+  // Detrás de un proxy con HTTPS (Railway, Render, Nginx...) hace falta para conocer
+  // la IP real de cada usuario. En Railway se activa solo.
+  trustProxy: env.TRUST_PROXY ? env.TRUST_PROXY === '1' : onRailway,
+  onRailway,
+  hasVolume: Boolean(volumePath),
+  adminUser: env.ADMIN_USER || 'admin',
+  adminPassword: env.ADMIN_PASSWORD || '',
 };
 
 // Falla rápido si la zona horaria no es válida.

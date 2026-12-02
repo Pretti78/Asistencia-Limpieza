@@ -69,10 +69,10 @@ Copiá `.env.example` como `.env` y ajustá lo que necesites:
 | `PORT` | Puerto HTTP | `3000` |
 | `APP_NAME` | Nombre que se muestra en pantalla | `Asistencia Limpieza` |
 | `APP_TIMEZONE` | Zona horaria de los horarios y reportes | `America/Argentina/Buenos_Aires` |
-| `DB_FILE` | Archivo de la base de datos | `./data/asistencia.db` |
+| `DB_FILE` | Archivo de la base de datos | `./data/asistencia.db` (en Railway, dentro del volumen si hay uno) |
 | `ADMIN_USER` / `ADMIN_PASSWORD` | Administrador inicial (solo la primera vez) | `admin` / generada |
 | `MAX_SHIFT_HOURS` | Horas tras las cuales una entrada sin salida se da por olvidada | `16` |
-| `TRUST_PROXY` | Poner `1` si corre detrás de un hosting con HTTPS | `0` |
+| `TRUST_PROXY` | Poner `1` si corre detrás de un hosting con HTTPS | `0` (en Railway se activa solo) |
 
 ### ¿Te olvidaste la contraseña del admin?
 
@@ -88,9 +88,16 @@ Para que los empleados fichen desde el celular, la app tiene que estar en un ser
 
 Toda la información se guarda en **un solo archivo** (`DB_FILE`), así que el hosting tiene que ofrecer **disco persistente**. Si no, los datos se pierden en cada reinicio.
 
-Opciones:
+### Railway (recomendado)
 
-- **Render / Railway / Fly.io**: crear un servicio web desde este repo con comando de inicio `npm start`, agregar un disco/volumen persistente (por ejemplo montado en `/data`) y definir `DB_FILE=/data/asistencia.db`, `TRUST_PROXY=1` y `ADMIN_PASSWORD`.
+1. Crear un servicio desde este repo de GitHub (rama `main`). Railway usa el `Dockerfile` y despliega solo en cada push.
+2. **Agregar un volumen** al servicio (clic derecho sobre el servicio → *Attach volume*, o `Ctrl/Cmd + K` → "Volume"), montado en `/data`. La app lo detecta sola y guarda ahí la base. **Sin volumen, los datos se borran en cada deploy** (los logs lo avisan).
+3. En *Settings → Networking* tocar **Generate Domain** para obtener la dirección pública con HTTPS.
+4. (Opcional) En *Variables* definir `ADMIN_PASSWORD`. Si no, la contraseña inicial de `admin` aparece en los *Deploy Logs*.
+
+### Otras opciones
+
+- **Render / Fly.io**: servicio web desde este repo, con un disco persistente y las variables `DB_FILE` (ruta dentro del disco), `TRUST_PROXY=1` y `ADMIN_PASSWORD`.
 - **Servidor propio (VPS)**: `npm install --omit=dev` y luego `npm start`, idealmente con `pm2` o `systemd` y detrás de Nginx/Caddy con HTTPS.
 - **Docker**:
 
@@ -99,7 +106,7 @@ Opciones:
   ```
 
   ```bash
-  docker run -d -p 3000:3000 -v asistencia-data:/data -e ADMIN_PASSWORD=CambiarEsto -e TRUST_PROXY=1 asistencia-limpieza
+  docker run -d -p 3000:3000 -v asistencia-data:/app/data -e ADMIN_PASSWORD=CambiarEsto -e TRUST_PROXY=1 asistencia-limpieza
   ```
 
 ### Copias de seguridad
