@@ -4,7 +4,7 @@ const { openDb } = require('./db');
 const { ensureAdmin } = require('./auth');
 const { createApp } = require('./app');
 
-if (config.onRailway && !config.hasVolume && !process.env.DB_FILE) {
+if (!config.persistentStorage) {
   console.warn('⚠️  ATENCIÓN: no hay un volumen persistente conectado.');
   console.warn('   Los datos (empleados y registros) se BORRAN en cada deploy.');
   console.warn('   En Railway: agregá un Volume a este servicio (por ejemplo en /data).');
@@ -13,14 +13,8 @@ if (config.onRailway && !config.hasVolume && !process.env.DB_FILE) {
 const db = openDb(config.dbFile);
 console.log(`Base de datos: ${config.dbFile}`);
 
-const created = ensureAdmin(db, { username: config.adminUser, password: config.adminPassword });
-if (created) {
-  console.log(`Se creó el usuario administrador "${created.username}".`);
-  console.log(
-    created.fromEnv
-      ? '  Contraseña: la definida en ADMIN_PASSWORD.'
-      : '  Contraseña: la contraseña inicial de la instalación. Cambiala desde el panel (pestaña "Cuenta").'
-  );
+if (ensureAdmin(db)) {
+  console.log('Se creó el usuario "admin" con la contraseña inicial. Cambiala desde el panel (pestaña "Cuenta").');
 }
 
 const app = createApp({ db, config });

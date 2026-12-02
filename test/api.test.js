@@ -47,7 +47,7 @@ function backdateOpen(employeeId, hours) {
 
 before(async () => {
   db = openDb(':memory:');
-  ensureAdmin(db, { username: 'admin', password: 'clave-segura' });
+  db.prepare('UPDATE admins SET password_hash = ? WHERE username = ?').run(hashSecret('clave-segura'), 'admin');
   const app = createApp({ db, config });
   await new Promise((resolve) => {
     server = app.listen(0, '127.0.0.1', resolve);
@@ -84,11 +84,11 @@ test('coincidencia de nombre tolerante y DNI', () => {
   assert.equal(normalizeDni('123'), null);
 });
 
-test('el admin inicial usa la contraseña de la instalación', () => {
+test('una base nueva tiene el usuario admin con la contraseña inicial', () => {
   const fresh = openDb(':memory:');
-  assert.deepEqual(ensureAdmin(fresh, { username: 'admin', password: '' }), { username: 'admin', fromEnv: false });
-  assert.equal(fresh.prepare('SELECT password_hash FROM admins').get().password_hash, INITIAL_ADMIN_HASH);
-  assert.equal(ensureAdmin(fresh, { username: 'admin', password: '' }), null, 'no lo crea dos veces');
+  const admins = fresh.prepare('SELECT username, password_hash FROM admins').all();
+  assert.deepEqual(admins, [{ username: 'admin', password_hash: INITIAL_ADMIN_HASH }]);
+  assert.equal(ensureAdmin(fresh), false, 'no lo duplica');
   fresh.close();
 });
 
@@ -102,7 +102,7 @@ test('la migración desde la versión con PIN conserva los datos y restablece el
   const now = new Date().toISOString();
   old.prepare('INSERT INTO employees (name, document, pin_hash, active, created_at) VALUES (?, ?, ?, 1, ?)').run('Ana Muñoz', '25111222', 'x', now);
   old.prepare('INSERT INTO records (employee_id, entry_at, created_at, updated_at) VALUES (1, ?, ?, ?)').run(now, now, now);
-  old.prepare('INSERT INTO admins (username, password_hash, created_at) VALUES (?, ?, ?)').run('admin', hashSecret('desconocida'), now);
+  old.prepare('INSERT INTO admins (username, password_hash, created_at) VALUES (?, ?, ?)').run('otro-usuario', hashSecret('desconocida'), now);
   old.prepare("INSERT INTO sessions (token_hash, admin_id, expires_at) VALUES ('t', 1, ?)").run(now);
   old.close();
 
@@ -112,7 +112,8 @@ test('la migración desde la versión con PIN conserva los datos y restablece el
     assert.ok(!cols.includes('pin_hash'), 'se elimina la columna del PIN');
     assert.equal(migrated.prepare('SELECT name, document FROM employees').get().document, '25111222');
     assert.equal(migrated.prepare('SELECT COUNT(*) AS n FROM records').get().n, 1, 'conserva los registros');
-    const admin = migrated.prepare('SELECT password_hash FROM admins').get();
+    const admin = migrated.prepare("SELECT password_hash FROM admins WHERE username = 'admin'").get();
+    assert.ok(admin, 'existe el usuario admin aunque antes se llamara distinto');
     assert.equal(admin.password_hash, INITIAL_ADMIN_HASH);
     assert.ok(!verifySecret('desconocida', admin.password_hash));
     assert.equal(migrated.prepare('SELECT COUNT(*) AS n FROM sessions').get().n, 0, 'cierra las sesiones');
@@ -134,6 +135,7 @@ test('el panel requiere iniciar sesión', async () => {
   const me = await call('GET', '/api/admin/me');
   assert.equal(me.status, 200);
   assert.equal(me.data.username, 'admin');
+  assert.equal(me.data.storage_warning, false);
 });
 
 let maria;

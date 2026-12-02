@@ -132,6 +132,7 @@
     $('app-title').textContent = me.appName;
     document.title = `Administración · ${me.appName}`;
     $('user-name').textContent = me.username;
+    $('storage-warning').hidden = !me.storage_warning;
     $('view-login').hidden = true;
     $('view-app').hidden = false;
     selectTab(location.hash.slice(1) || 'hoy');

@@ -36,8 +36,8 @@ const config = {
   trustProxy: env.TRUST_PROXY ? env.TRUST_PROXY === '1' : onRailway,
   onRailway,
   hasVolume: Boolean(volumePath),
-  adminUser: env.ADMIN_USER || 'admin',
-  adminPassword: env.ADMIN_PASSWORD || '',
+  // En Railway, sin volumen la base se recrea (vacía) en cada deploy.
+  persistentStorage: !onRailway || Boolean(volumePath) || Boolean(env.DB_FILE),
 };
 
 // Falla rápido si la zona horaria no es válida.

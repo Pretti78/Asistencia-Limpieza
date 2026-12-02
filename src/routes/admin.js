@@ -48,7 +48,12 @@ module.exports = function adminRoutes({ db, config }) {
   });
 
   router.get('/me', (req, res) => {
-    res.json({ username: req.admin.username, appName: config.appName, timezone: config.timezone });
+    res.json({
+      username: req.admin.username,
+      appName: config.appName,
+      timezone: config.timezone,
+      storage_warning: config.persistentStorage === false,
+    });
   });
 
   router.post('/password', (req, res) => {

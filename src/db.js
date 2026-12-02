@@ -2,7 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const Database = require('better-sqlite3');
-const { INITIAL_ADMIN_HASH } = require('./auth');
+const { INITIAL_ADMIN_HASH, ADMIN_USERNAME } = require('./auth');
 
 const MIGRATIONS = [
   `
@@ -53,6 +53,17 @@ const MIGRATIONS = [
   (db) => {
     db.exec('ALTER TABLE employees DROP COLUMN pin_hash');
     db.prepare('UPDATE admins SET password_hash = ?').run(INITIAL_ADMIN_HASH);
+    db.exec('DELETE FROM sessions');
+  },
+
+  // 3) El acceso del admin ya no depende de variables de entorno: el usuario
+  //    "admin" existe siempre con la contraseña inicial (luego se cambia en "Cuenta").
+  (db) => {
+    const now = new Date().toISOString();
+    db.prepare(
+      `INSERT INTO admins (username, password_hash, created_at) VALUES (?, ?, ?)
+       ON CONFLICT(username) DO UPDATE SET password_hash = excluded.password_hash`
+    ).run(ADMIN_USERNAME, INITIAL_ADMIN_HASH, now);
     db.exec('DELETE FROM sessions');
   },
 ];

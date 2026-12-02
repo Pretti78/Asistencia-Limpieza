@@ -52,7 +52,7 @@ Abrí:
 - Fichaje: http://localhost:3000
 - Administración: http://localhost:3000/admin
 
-La primera vez se crea el usuario **admin** con la contraseña de `ADMIN_PASSWORD` o, si no está definida, con la **contraseña inicial de la instalación** (en el código solo está su hash, en `src/auth.js`). Cambiala desde la pestaña "Cuenta".
+El usuario del panel es **admin**, con la **contraseña inicial de la instalación** (en el código solo está su hash, en `src/auth.js`). Cambiala desde la pestaña "Cuenta".
 
 ### Primeros pasos
 1. Entrá a `/admin` y cargá a los empleados (nombre y apellido + DNI).
@@ -71,7 +71,6 @@ Copiá `.env.example` como `.env` y ajustá lo que necesites:
 | `APP_NAME` | Nombre que se muestra en pantalla | `Asistencia Limpieza` |
 | `APP_TIMEZONE` | Zona horaria de los horarios y reportes | `America/Argentina/Buenos_Aires` |
 | `DB_FILE` | Archivo de la base de datos | `./data/asistencia.db` (en Railway, dentro del volumen si hay uno) |
-| `ADMIN_USER` / `ADMIN_PASSWORD` | Administrador inicial (solo la primera vez) | `admin` / generada |
 | `MAX_SHIFT_HOURS` | Horas tras las cuales una entrada sin salida se da por olvidada | `16` |
 | `TRUST_PROXY` | Poner `1` si corre detrás de un hosting con HTTPS | `0` (en Railway se activa solo) |
 
@@ -94,11 +93,11 @@ Toda la información se guarda en **un solo archivo** (`DB_FILE`), así que el h
 1. Crear un servicio desde este repo de GitHub (rama `main`). Railway usa el `Dockerfile` y despliega solo en cada push.
 2. **Agregar un volumen** al servicio (clic derecho sobre el servicio → *Attach volume*, o `Ctrl/Cmd + K` → "Volume"), montado en `/data`. La app lo detecta sola y guarda ahí la base. **Sin volumen, los datos se borran en cada deploy** (los logs lo avisan).
 3. En *Settings → Networking* tocar **Generate Domain** para obtener la dirección pública con HTTPS. El dominio tiene que apuntar al **puerto 8001**, que es el que fija `railway.json`. Si lo cambiás, cambiá también el número en `railway.json`.
-4. (Opcional) En *Variables* definir `ADMIN_PASSWORD`. Si no, `admin` usa la contraseña inicial de la instalación.
+4. Entrar a `/admin` con el usuario `admin` y la contraseña inicial, y cambiarla en "Cuenta". Si falta el volumen, el panel muestra un aviso.
 
 ### Otras opciones
 
-- **Render / Fly.io**: servicio web desde este repo, con un disco persistente y las variables `DB_FILE` (ruta dentro del disco), `TRUST_PROXY=1` y `ADMIN_PASSWORD`.
+- **Render / Fly.io**: servicio web desde este repo, con un disco persistente y las variables `DB_FILE` (ruta dentro del disco) y `TRUST_PROXY=1`.
 - **Servidor propio (VPS)**: `npm install --omit=dev` y luego `npm start`, idealmente con `pm2` o `systemd` y detrás de Nginx/Caddy con HTTPS.
 - **Docker**:
 
@@ -107,7 +106,7 @@ Toda la información se guarda en **un solo archivo** (`DB_FILE`), así que el h
   ```
 
   ```bash
-  docker run -d -p 3000:3000 -v asistencia-data:/app/data -e ADMIN_PASSWORD=CambiarEsto -e TRUST_PROXY=1 asistencia-limpieza
+  docker run -d -p 3000:3000 -v asistencia-data:/app/data -e TRUST_PROXY=1 asistencia-limpieza
   ```
 
 ### Copias de seguridad
