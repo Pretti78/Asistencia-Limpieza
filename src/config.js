@@ -16,8 +16,15 @@ function defaultDbFile() {
   return path.join(__dirname, '..', 'data', 'asistencia.db');
 }
 
+// Permite fijar el puerto por línea de comandos (`node src/server.js --port=8001`);
+// tiene prioridad sobre la variable PORT. Se usa en railway.json.
+function argPort() {
+  const arg = process.argv.find((a) => a.startsWith('--port='));
+  return arg ? arg.slice('--port='.length) : undefined;
+}
+
 const config = {
-  port: num(env.PORT, 3000),
+  port: num(argPort() ?? env.PORT, 3000),
   dbFile: env.DB_FILE || defaultDbFile(),
   timezone: env.APP_TIMEZONE || 'America/Argentina/Buenos_Aires',
   appName: env.APP_NAME || 'Asistencia Limpieza',

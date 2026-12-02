@@ -92,7 +92,7 @@ Toda la información se guarda en **un solo archivo** (`DB_FILE`), así que el h
 
 1. Crear un servicio desde este repo de GitHub (rama `main`). Railway usa el `Dockerfile` y despliega solo en cada push.
 2. **Agregar un volumen** al servicio (clic derecho sobre el servicio → *Attach volume*, o `Ctrl/Cmd + K` → "Volume"), montado en `/data`. La app lo detecta sola y guarda ahí la base. **Sin volumen, los datos se borran en cada deploy** (los logs lo avisan).
-3. En *Settings → Networking* tocar **Generate Domain** para obtener la dirección pública con HTTPS.
+3. En *Settings → Networking* tocar **Generate Domain** para obtener la dirección pública con HTTPS. El dominio tiene que apuntar al **puerto 8001**, que es el que fija `railway.json`. Si lo cambiás, cambiá también el número en `railway.json`.
 4. (Opcional) En *Variables* definir `ADMIN_PASSWORD`. Si no, la contraseña inicial de `admin` aparece en los *Deploy Logs*.
 
 ### Otras opciones

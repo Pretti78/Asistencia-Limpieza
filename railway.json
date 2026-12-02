@@ -1,0 +1,7 @@
+{
+  "deploy": {
+    "startCommand": "node src/server.js --port=8001",
+    "restartPolicyType": "ON_FAILURE",
+    "restartPolicyMaxRetries": 10
+  }
+}
