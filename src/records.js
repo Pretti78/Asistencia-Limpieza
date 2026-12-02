@@ -167,7 +167,7 @@ const STATUS_LABEL = { completo: 'Completo', abierto: 'En curso', sin_salida: 'S
 function reportCsv(report, type) {
   if (type === 'resumen') {
     return csv([
-      ['Empleado', 'Documento', 'Días trabajados', 'Registros', 'Horas (h:mm)', 'Horas (decimal)', 'Promedio por día', 'Sin salida'],
+      ['Empleado', 'DNI', 'Días trabajados', 'Registros', 'Horas (h:mm)', 'Horas (decimal)', 'Promedio por día', 'Sin salida'],
       ...report.summary.map((s) => [
         s.employee_name,
         s.employee_document,
@@ -182,7 +182,7 @@ function reportCsv(report, type) {
     ]);
   }
   return csv([
-    ['Fecha', 'Empleado', 'Documento', 'Entrada', 'Salida', 'Horas (h:mm)', 'Horas (decimal)', 'Estado', 'Corregido manualmente', 'Nota', 'Ubicación entrada', 'Ubicación salida'],
+    ['Fecha', 'Empleado', 'DNI', 'Entrada', 'Salida', 'Horas (h:mm)', 'Horas (decimal)', 'Estado', 'Corregido manualmente', 'Nota', 'Ubicación entrada', 'Ubicación salida'],
     ...report.records.map((r) => [
       r.date_display,
       r.employee_name,

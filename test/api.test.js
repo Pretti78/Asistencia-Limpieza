@@ -1,8 +1,10 @@
 'use strict';
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { openDb } = require('../src/db');
-const { ensureAdmin } = require('../src/auth');
+const Database = require('better-sqlite3');
+const { openDb, MIGRATIONS } = require('../src/db');
+const { ensureAdmin, INITIAL_ADMIN_HASH, hashSecret, verifySecret } = require('../src/auth');
+const { nameMatches, normalizeDni } = require('../src/validate');
 const { createApp } = require('../src/app');
 const t = require('../src/time');
 
@@ -33,8 +35,8 @@ async function call(method, path, body, { auth = true } = {}) {
   return { status: res.status, data, headers: res.headers };
 }
 
-function fichar(document, pin, type) {
-  return call('POST', '/api/fichar', { document, pin, type }, { auth: false });
+function fichar(name, dni, type) {
+  return call('POST', '/api/fichar', { name, dni, type }, { auth: false });
 }
 
 /** Mueve hacia atrás la entrada del registro abierto de un empleado. */
@@ -68,6 +70,58 @@ test('utilidades de zona horaria', () => {
   assert.equal(t.formatMinutes(455), '7:35');
 });
 
+test('coincidencia de nombre tolerante y DNI', () => {
+  assert.ok(nameMatches('maria perez', 'María Pérez'));
+  assert.ok(nameMatches('  PÉREZ   María ', 'María Pérez'), 'no importa el orden ni los espacios');
+  assert.ok(nameMatches('Maria Perez', 'María José Pérez'), 'puede omitir el segundo nombre');
+  assert.ok(nameMatches('Muñoz Ana', 'Ana Muñoz'));
+  assert.ok(!nameMatches('Maria', 'María Pérez'), 'exige nombre y apellido');
+  assert.ok(!nameMatches('Maria Gomez', 'María Pérez'));
+  assert.ok(!nameMatches('', 'María Pérez'));
+  assert.equal(normalizeDni('30.123.456'), '30123456');
+  assert.equal(normalizeDni('30 123 456'), '30123456');
+  assert.equal(normalizeDni('ABC123'), null);
+  assert.equal(normalizeDni('123'), null);
+});
+
+test('el admin inicial usa la contraseña de la instalación', () => {
+  const fresh = openDb(':memory:');
+  assert.deepEqual(ensureAdmin(fresh, { username: 'admin', password: '' }), { username: 'admin', fromEnv: false });
+  assert.equal(fresh.prepare('SELECT password_hash FROM admins').get().password_hash, INITIAL_ADMIN_HASH);
+  assert.equal(ensureAdmin(fresh, { username: 'admin', password: '' }), null, 'no lo crea dos veces');
+  fresh.close();
+});
+
+test('la migración desde la versión con PIN conserva los datos y restablece el admin', () => {
+  const fs = require('node:fs');
+  const file = require('node:path').join(require('node:os').tmpdir(), `asis-mig-${process.pid}.db`);
+  fs.rmSync(file, { force: true });
+  const old = new Database(file);
+  old.exec(MIGRATIONS[0]);
+  old.pragma('user_version = 1');
+  const now = new Date().toISOString();
+  old.prepare('INSERT INTO employees (name, document, pin_hash, active, created_at) VALUES (?, ?, ?, 1, ?)').run('Ana Muñoz', '25111222', 'x', now);
+  old.prepare('INSERT INTO records (employee_id, entry_at, created_at, updated_at) VALUES (1, ?, ?, ?)').run(now, now, now);
+  old.prepare('INSERT INTO admins (username, password_hash, created_at) VALUES (?, ?, ?)').run('admin', hashSecret('desconocida'), now);
+  old.prepare("INSERT INTO sessions (token_hash, admin_id, expires_at) VALUES ('t', 1, ?)").run(now);
+  old.close();
+
+  const migrated = openDb(file);
+  try {
+    const cols = migrated.prepare('PRAGMA table_info(employees)').all().map((c) => c.name);
+    assert.ok(!cols.includes('pin_hash'), 'se elimina la columna del PIN');
+    assert.equal(migrated.prepare('SELECT name, document FROM employees').get().document, '25111222');
+    assert.equal(migrated.prepare('SELECT COUNT(*) AS n FROM records').get().n, 1, 'conserva los registros');
+    const admin = migrated.prepare('SELECT password_hash FROM admins').get();
+    assert.equal(admin.password_hash, INITIAL_ADMIN_HASH);
+    assert.ok(!verifySecret('desconocida', admin.password_hash));
+    assert.equal(migrated.prepare('SELECT COUNT(*) AS n FROM sessions').get().n, 0, 'cierra las sesiones');
+  } finally {
+    migrated.close();
+    for (const ext of ['', '-wal', '-shm']) fs.rmSync(file + ext, { force: true });
+  }
+});
+
 test('el panel requiere iniciar sesión', async () => {
   assert.equal((await call('GET', '/api/admin/me')).status, 401);
   assert.equal((await call('POST', '/api/admin/login', { username: 'admin', password: 'mala' })).status, 401);
@@ -86,18 +140,18 @@ let maria;
 let juan;
 
 test('alta de empleados con validaciones', async () => {
-  const r1 = await call('POST', '/api/admin/employees', { name: 'María Pérez', document: '30.123.456', pin: '1234' });
+  const r1 = await call('POST', '/api/admin/employees', { name: 'María Pérez', document: '30.123.456' });
   assert.equal(r1.status, 201);
   assert.equal(r1.data.document, '30123456');
   maria = r1.data;
 
-  const dup = await call('POST', '/api/admin/employees', { name: 'Otra', document: '30123456', pin: '9999' });
-  assert.equal(dup.status, 409);
+  const dup = await call('POST', '/api/admin/employees', { name: 'Otra Persona', document: '30123456' });
+  assert.equal(dup.status, 409, 'no permite DNI repetido');
 
-  const badPin = await call('POST', '/api/admin/employees', { name: 'Juan', document: '28999888', pin: '12' });
-  assert.equal(badPin.status, 400);
+  const badDni = await call('POST', '/api/admin/employees', { name: 'Juan Gómez', document: 'ABC' });
+  assert.equal(badDni.status, 400);
 
-  const r2 = await call('POST', '/api/admin/employees', { name: 'Juan Gómez', document: '28999888', pin: '4321' });
+  const r2 = await call('POST', '/api/admin/employees', { name: 'Juan Gómez', document: '28999888' });
   assert.equal(r2.status, 201);
   juan = r2.data;
 
@@ -108,28 +162,28 @@ test('alta de empleados con validaciones', async () => {
   );
 });
 
-test('fichaje de entrada y salida', async () => {
-  const e1 = await fichar('30123456', '1234', 'entrada');
+test('fichaje de entrada y salida con nombre y DNI', async () => {
+  const e1 = await fichar('maria perez', '30123456', 'entrada');
   assert.equal(e1.status, 200);
   assert.equal(e1.data.employee, 'María Pérez');
   assert.equal(e1.data.record.status, 'abierto');
 
-  const dup = await fichar('30123456', '1234', 'entrada');
+  const dup = await fichar('María Pérez', '30123456', 'entrada');
   assert.equal(dup.status, 409, 'no permite dos entradas seguidas');
 
-  const tooSoon = await fichar('30123456', '1234', 'salida');
+  const tooSoon = await fichar('María Pérez', '30123456', 'salida');
   assert.equal(tooSoon.status, 409, 'no permite una salida accidental inmediata');
 
   backdateOpen(maria.id, 2);
-  const s1 = await fichar('30.123.456', '1234', 'salida');
+  const s1 = await fichar('PEREZ MARIA', '30.123.456', 'salida');
   assert.equal(s1.status, 200);
   assert.equal(s1.data.record.status, 'completo');
   assert.ok(Math.abs(s1.data.record.minutes - 120) <= 1);
 
-  const noOpen = await fichar('30123456', '1234', 'salida');
+  const noOpen = await fichar('María Pérez', '30123456', 'salida');
   assert.equal(noOpen.status, 409, 'no permite salida sin entrada');
 
-  const mine = await call('POST', '/api/mis-registros', { document: '30123456', pin: '1234' }, { auth: false });
+  const mine = await call('POST', '/api/mis-registros', { name: 'María Pérez', dni: '30123456' }, { auth: false });
   assert.equal(mine.status, 200);
   assert.equal(mine.data.records.length, 1);
   assert.equal(mine.data.working, false);
@@ -139,7 +193,7 @@ test('guarda la ubicación si el navegador la envía', async () => {
   const res = await call(
     'POST',
     '/api/fichar',
-    { document: '28999888', pin: '4321', type: 'entrada', location: { lat: -34.6037, lng: -58.3816, accuracy: 15 } },
+    { name: 'Juan Gómez', dni: '28999888', type: 'entrada', location: { lat: -34.6037, lng: -58.3816, accuracy: 15 } },
     { auth: false }
   );
   assert.equal(res.status, 200);
@@ -147,20 +201,24 @@ test('guarda la ubicación si el navegador la envía', async () => {
   assert.match(res.data.record.entry_location.url, /google\.com\/maps/);
 });
 
-test('PIN incorrecto y bloqueo por intentos', async () => {
-  const bad = await fichar('30123456', '0000', 'entrada');
-  assert.equal(bad.status, 401);
-  const unknown = await fichar('11111111', '0000', 'entrada');
+test('nombre o DNI incorrectos y bloqueo por intentos', async () => {
+  const wrongName = await fichar('Juan Gómez', '30123456', 'entrada');
+  assert.equal(wrongName.status, 401, 'el DNI de otra persona no sirve');
+  const onlyName = await fichar('María', '30123456', 'entrada');
+  assert.equal(onlyName.status, 401, 'exige nombre y apellido');
+  const unknown = await fichar('Nadie Conocido', '11111111', 'entrada');
   assert.equal(unknown.status, 401);
-  for (let i = 0; i < 4; i++) await fichar('30123456', '0000', 'entrada');
-  const blocked = await fichar('30123456', '1234', 'entrada');
+  const missing = await fichar('María Pérez', '', 'entrada');
+  assert.equal(missing.status, 400);
+  for (let i = 0; i < 3; i++) await fichar('Otro Nombre', '30123456', 'entrada');
+  const blocked = await fichar('María Pérez', '30123456', 'entrada');
   assert.equal(blocked.status, 429, 'bloquea luego de 5 intentos fallidos');
 });
 
 test('un empleado desactivado no puede fichar', async () => {
-  const off = await call('POST', '/api/admin/employees', { name: 'Ana Baja', document: '22333444', pin: '5555' });
+  const off = await call('POST', '/api/admin/employees', { name: 'Ana Baja', document: '22333444' });
   await call('PATCH', `/api/admin/employees/${off.data.id}`, { active: false });
-  const res = await fichar('22333444', '5555', 'entrada');
+  const res = await fichar('Ana Baja', '22333444', 'entrada');
   assert.equal(res.status, 403);
   const del = await call('DELETE', `/api/admin/employees/${off.data.id}`);
   assert.equal(del.status, 200, 'se puede eliminar si no tiene registros');
@@ -169,7 +227,7 @@ test('un empleado desactivado no puede fichar', async () => {
 test('una entrada olvidada no bloquea la siguiente y aparece como "sin salida"', async () => {
   // Juan tiene una entrada abierta; la llevamos 20 h atrás (más que la jornada máxima)
   backdateOpen(juan.id, 20);
-  const res = await fichar('28999888', '4321', 'entrada');
+  const res = await fichar('Juan Gomez', '28999888', 'entrada');
   assert.equal(res.status, 200);
 
   const today = await call('GET', '/api/admin/today');

@@ -1,9 +1,9 @@
 'use strict';
 const express = require('express');
-const { verifySecret, DUMMY_HASH, RateLimiter } = require('../auth');
+const { RateLimiter } = require('../auth');
 const rec = require('../records');
 const t = require('../time');
-const { HttpError, normalizeDocument, isValidPin, parseLocation } = require('../validate');
+const { HttpError, normalizeDni, nameMatches, parseLocation } = require('../validate');
 
 const WINDOW = 15 * 60 * 1000;
 const MIN_SHIFT_MS = 60 * 1000; // evita una salida accidental justo después de la entrada
@@ -14,23 +14,23 @@ module.exports = function publicRoutes({ db, config }) {
   const perIp = new RateLimiter({ max: 30, windowMs: WINDOW });
   const opts = { tz: config.timezone, maxShiftHours: config.maxShiftHours };
 
+  // El empleado se identifica con su nombre y apellido + su DNI.
   function authenticate(req) {
-    const document = normalizeDocument(req.body?.document);
-    const pin = String(req.body?.pin ?? '').trim();
-    if (!document || !isValidPin(pin)) {
-      throw new HttpError(400, 'Ingresá tu documento y tu PIN (4 a 6 números).');
+    const name = String(req.body?.name ?? '').trim();
+    const dni = normalizeDni(req.body?.dni);
+    if (!name || !dni) {
+      throw new HttpError(400, 'Escribí tu nombre y apellido y tu DNI (solo números).');
     }
     const ipKey = req.ip;
-    const empKey = `${req.ip}|${document}`;
+    const empKey = `${req.ip}|${dni}`;
     if (perIp.blocked(ipKey) || perEmployee.blocked(empKey)) {
       throw new HttpError(429, 'Demasiados intentos fallidos. Esperá 15 minutos o pedile ayuda al encargado.');
     }
-    const emp = db.prepare('SELECT * FROM employees WHERE document = ?').get(document);
-    const pinOk = verifySecret(pin, emp ? emp.pin_hash : DUMMY_HASH);
-    if (!emp || !pinOk) {
+    const emp = db.prepare('SELECT * FROM employees WHERE document = ?').get(dni);
+    if (!emp || !nameMatches(name, emp.name)) {
       perIp.fail(ipKey);
       perEmployee.fail(empKey);
-      throw new HttpError(401, 'Documento o PIN incorrectos.');
+      throw new HttpError(401, 'Nombre o DNI incorrectos. Revisá que estén bien escritos.');
     }
     perEmployee.reset(empKey);
     if (!emp.active) throw new HttpError(403, 'Tu usuario está desactivado. Consultá con el encargado.');

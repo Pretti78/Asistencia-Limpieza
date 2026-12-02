@@ -16,13 +16,13 @@
     </header>
 
     <form id="form-fichar" autocomplete="off" novalidate>
-      <label>Documento
-        <input id="document" name="document" inputmode="numeric" autocomplete="off" maxlength="20" required>
+      <label>Nombre y apellido
+        <input id="name" name="name" autocomplete="off" autocapitalize="words" spellcheck="false" maxlength="100" required>
       </label>
-      <label>PIN
-        <input id="pin" name="pin" type="password" inputmode="numeric" autocomplete="off" maxlength="6" required>
+      <label>DNI
+        <input id="dni" name="dni" type="password" inputmode="numeric" autocomplete="off" maxlength="12" required>
       </label>
-      <label class="check"><input type="checkbox" id="remember"> Recordar mi documento en este dispositivo</label>
+      <label class="check"><input type="checkbox" id="remember"> Recordar mi nombre en este dispositivo</label>
 
       <div class="actions">
         <button type="submit" class="btn btn-big btn-entrada" value="entrada">ENTRADA<small>Llegué</small></button>

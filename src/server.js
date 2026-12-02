@@ -15,16 +15,12 @@ console.log(`Base de datos: ${config.dbFile}`);
 
 const created = ensureAdmin(db, { username: config.adminUser, password: config.adminPassword });
 if (created) {
-  console.log('──────────────────────────────────────────────');
-  console.log(' Se creó el usuario administrador inicial:');
-  console.log(`   Usuario:    ${created.username}`);
-  if (created.generated) {
-    console.log(`   Contraseña: ${created.password}`);
-    console.log(' Guardala y cambiala desde el panel (pestaña "Cuenta").');
-  } else {
-    console.log('   Contraseña: la definida en ADMIN_PASSWORD');
-  }
-  console.log('──────────────────────────────────────────────');
+  console.log(`Se creó el usuario administrador "${created.username}".`);
+  console.log(
+    created.fromEnv
+      ? '  Contraseña: la definida en ADMIN_PASSWORD.'
+      : '  Contraseña: la contraseña inicial de la instalación. Cambiala desde el panel (pestaña "Cuenta").'
+  );
 }
 
 const app = createApp({ db, config });

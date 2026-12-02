@@ -117,7 +117,7 @@
             </div>
             <div class="table-wrap">
               <table>
-                <thead><tr><th>Empleado</th><th>Documento</th><th class="num">Días</th><th class="num">Registros</th><th class="num">Horas</th><th class="num">Promedio/día</th><th class="num">Sin salida</th></tr></thead>
+                <thead><tr><th>Empleado</th><th>DNI</th><th class="num">Días</th><th class="num">Registros</th><th class="num">Horas</th><th class="num">Promedio/día</th><th class="num">Sin salida</th></tr></thead>
                 <tbody id="summary-body"></tbody>
                 <tfoot id="summary-foot"></tfoot>
               </table>
@@ -149,17 +149,16 @@
           <h2>Agregar empleado</h2>
           <form id="form-employee" class="form-inline" autocomplete="off">
             <label>Nombre y apellido <input name="name" required maxlength="100"></label>
-            <label>Documento <input name="document" required maxlength="20" inputmode="numeric"></label>
-            <label>PIN (4 a 6 números) <input name="pin" required maxlength="6" inputmode="numeric" pattern="\d{4,6}"></label>
+            <label>DNI (solo números) <input name="document" required maxlength="12" inputmode="numeric"></label>
             <button class="btn" type="submit">Agregar</button>
           </form>
-          <p class="muted small">Cada empleado ficha con su documento y su PIN. Comunicale el PIN en persona.</p>
+          <p class="muted small">Cada empleado ficha escribiendo su nombre y apellido y su DNI. Cargá el nombre tal como lo van a escribir (no importan mayúsculas ni acentos).</p>
         </div>
         <div class="panel">
           <div class="panel-head"><h2>Empleados</h2></div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Nombre</th><th>Documento</th><th>Estado</th><th class="num">Registros</th><th></th></tr></thead>
+              <thead><tr><th>Nombre</th><th>DNI</th><th>Estado</th><th class="num">Registros</th><th></th></tr></thead>
               <tbody id="employees-body"></tbody>
             </table>
           </div>
@@ -202,8 +201,7 @@
     <form id="form-edit-employee" method="dialog" autocomplete="off">
       <h2>Editar empleado</h2>
       <label>Nombre y apellido <input name="name" required maxlength="100"></label>
-      <label>Documento <input name="document" required maxlength="20"></label>
-      <label>Nuevo PIN <span class="muted small">(dejar vacío para no cambiarlo)</span> <input name="pin" maxlength="6" inputmode="numeric"></label>
+      <label>DNI <input name="document" required maxlength="12" inputmode="numeric"></label>
       <label class="check"><input type="checkbox" name="active"> Activo (puede fichar)</label>
       <div id="employee-msg"></div>
       <div class="dialog-actions">

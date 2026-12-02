@@ -3,7 +3,7 @@ const express = require('express');
 const auth = require('../auth');
 const rec = require('../records');
 const t = require('../time');
-const { HttpError, normalizeDocument, isValidPin, cleanName, cleanNote, parseId } = require('../validate');
+const { HttpError, normalizeDni, cleanName, cleanNote, parseId } = require('../validate');
 
 const MAX_RANGE_DAYS = 366;
 const MAX_RECORD_HOURS = 24;
@@ -82,7 +82,7 @@ module.exports = function adminRoutes({ db, config }) {
     try {
       return fn();
     } catch (err) {
-      if (err.code === 'SQLITE_CONSTRAINT_UNIQUE') throw new HttpError(409, 'Ya existe un empleado con ese documento.');
+      if (err.code === 'SQLITE_CONSTRAINT_UNIQUE') throw new HttpError(409, 'Ya existe un empleado con ese DNI.');
       throw err;
     }
   }
@@ -99,18 +99,18 @@ module.exports = function adminRoutes({ db, config }) {
     res.json(rows.map(publicEmployee));
   });
 
+  const DNI_ERROR = 'DNI inválido: escribí solo los números (entre 6 y 10).';
+
   router.post('/employees', (req, res) => {
     const name = cleanName(req.body?.name);
-    const document = normalizeDocument(req.body?.document);
-    const pin = String(req.body?.pin ?? '');
-    if (!name) throw new HttpError(400, 'Ingresá el nombre del empleado.');
-    if (!document) throw new HttpError(400, 'Documento inválido: usá solo números o letras (máx. 20).');
-    if (!isValidPin(pin)) throw new HttpError(400, 'El PIN debe tener entre 4 y 6 números.');
+    const document = normalizeDni(req.body?.document);
+    if (!name) throw new HttpError(400, 'Ingresá el nombre y apellido del empleado.');
+    if (!document) throw new HttpError(400, DNI_ERROR);
     const id = uniqueGuard(
       () =>
         db
-          .prepare('INSERT INTO employees (name, document, pin_hash, active, created_at) VALUES (?, ?, ?, 1, ?)')
-          .run(name, document, auth.hashSecret(pin), new Date().toISOString()).lastInsertRowid
+          .prepare('INSERT INTO employees (name, document, active, created_at) VALUES (?, ?, 1, ?)')
+          .run(name, document, new Date().toISOString()).lastInsertRowid
     );
     res.status(201).json(publicEmployee(getEmployee(id)));
   });
@@ -120,15 +120,12 @@ module.exports = function adminRoutes({ db, config }) {
     const emp = getEmployee(id);
     const body = req.body || {};
     const name = body.name === undefined ? emp.name : cleanName(body.name);
-    const document = body.document === undefined ? emp.document : normalizeDocument(body.document);
+    const document = body.document === undefined ? emp.document : normalizeDni(body.document);
     const active = body.active === undefined ? emp.active : body.active ? 1 : 0;
-    if (!name) throw new HttpError(400, 'Ingresá el nombre del empleado.');
-    if (!document) throw new HttpError(400, 'Documento inválido: usá solo números o letras (máx. 20).');
-    const hasPin = body.pin !== undefined && body.pin !== '';
-    if (hasPin && !isValidPin(body.pin)) throw new HttpError(400, 'El PIN debe tener entre 4 y 6 números.');
+    if (!name) throw new HttpError(400, 'Ingresá el nombre y apellido del empleado.');
+    if (!document) throw new HttpError(400, DNI_ERROR);
     uniqueGuard(() => {
       db.prepare('UPDATE employees SET name = ?, document = ?, active = ? WHERE id = ?').run(name, document, active, id);
-      if (hasPin) db.prepare('UPDATE employees SET pin_hash = ? WHERE id = ?').run(auth.hashSecret(String(body.pin)), id);
     });
     res.json(publicEmployee(getEmployee(id)));
   });

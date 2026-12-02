@@ -2,12 +2,13 @@
 (function () {
   const $ = (id) => document.getElementById(id);
   const form = $('form-fichar');
-  const docInput = $('document');
-  const pinInput = $('pin');
+  const nameInput = $('name');
+  const dniInput = $('dni');
   const remember = $('remember');
   const result = $('result');
   const history = $('history');
-  const STORAGE_KEY = 'asistencia.documento';
+  const STORAGE_KEY = 'asistencia.nombre';
+  localStorage.removeItem('asistencia.documento'); // clave de una versión anterior
   let clearTimer = null;
   let busy = false;
 
@@ -40,16 +41,16 @@
     })
     .catch(() => {});
 
-  // ---------- Documento recordado ----------
+  // ---------- Nombre recordado ----------
   const saved = localStorage.getItem(STORAGE_KEY);
   if (saved) {
-    docInput.value = saved;
+    nameInput.value = saved;
     remember.checked = true;
   }
   remember.addEventListener('change', () => {
     if (!remember.checked) localStorage.removeItem(STORAGE_KEY);
   });
-  (saved ? pinInput : docInput).focus();
+  (saved ? dniInput : nameInput).focus();
 
   // ---------- Ubicación (opcional, no bloquea el fichaje) ----------
   function getLocation() {
@@ -89,19 +90,19 @@
   }
 
   function credentials() {
-    const doc = docInput.value.trim();
-    const pin = pinInput.value.trim();
-    if (!doc) {
-      show('err', 'Falta el documento', 'Ingresá tu número de documento.');
-      docInput.focus();
+    const name = nameInput.value.trim().replace(/\s+/g, ' ');
+    const dni = dniInput.value.replace(/[.\s-]/g, '');
+    if (name.split(' ').length < 2) {
+      show('err', 'Falta tu nombre', 'Escribí tu nombre y apellido.');
+      nameInput.focus();
       return null;
     }
-    if (!/^\d{4,6}$/.test(pin)) {
-      show('err', 'PIN inválido', 'El PIN tiene entre 4 y 6 números.');
-      pinInput.focus();
+    if (!/^\d{6,10}$/.test(dni)) {
+      show('err', 'DNI inválido', 'Escribí tu DNI, solo los números.');
+      dniInput.focus();
       return null;
     }
-    return { document: doc, pin };
+    return { name, dni };
   }
 
   async function post(url, body) {
@@ -129,18 +130,18 @@
     try {
       const location = await getLocation();
       const data = await post('/api/fichar', { ...creds, type, location });
-      if (remember.checked) localStorage.setItem(STORAGE_KEY, creds.document);
+      if (remember.checked) localStorage.setItem(STORAGE_KEY, creds.name);
       const r = data.record;
       if (type === 'entrada') {
         show('ok', `✔ Entrada registrada · ${r.entry_time}`, `¡Buen trabajo, ${data.employee}!`);
       } else {
         show('ok', `✔ Salida registrada · ${r.exit_time}`, `Trabajaste ${r.duration} h. ¡Hasta luego, ${data.employee}!`);
       }
-      pinInput.value = '';
-      if (!remember.checked) docInput.value = '';
+      dniInput.value = '';
+      if (!remember.checked) nameInput.value = '';
     } catch (err) {
       show('err', 'No se pudo registrar', err.message);
-      pinInput.select();
+      dniInput.select();
     } finally {
       setBusy(false);
     }
@@ -173,7 +174,7 @@
       }
       history.hidden = false;
       result.hidden = true;
-      pinInput.value = '';
+      dniInput.value = '';
     } catch (err) {
       show('err', 'No se pudo consultar', err.message);
     } finally {

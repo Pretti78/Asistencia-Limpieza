@@ -2,6 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const Database = require('better-sqlite3');
+const { INITIAL_ADMIN_HASH } = require('./auth');
 
 const MIGRATIONS = [
   `
@@ -46,13 +47,23 @@ const MIGRATIONS = [
     expires_at  TEXT    NOT NULL
   );
   `,
+
+  // 2) Se ficha con nombre y apellido + DNI (sin PIN), y se restablece la
+  //    contraseña del admin a la inicial (la anterior no se conocía).
+  (db) => {
+    db.exec('ALTER TABLE employees DROP COLUMN pin_hash');
+    db.prepare('UPDATE admins SET password_hash = ?').run(INITIAL_ADMIN_HASH);
+    db.exec('DELETE FROM sessions');
+  },
 ];
 
 function migrate(db) {
   const current = db.pragma('user_version', { simple: true });
   for (let v = current; v < MIGRATIONS.length; v++) {
     db.transaction(() => {
-      db.exec(MIGRATIONS[v]);
+      const step = MIGRATIONS[v];
+      if (typeof step === 'function') step(db);
+      else db.exec(step);
       db.pragma(`user_version = ${v + 1}`);
     })();
   }
@@ -68,4 +79,4 @@ function openDb(file) {
   return db;
 }
 
-module.exports = { openDb };
+module.exports = { openDb, MIGRATIONS };

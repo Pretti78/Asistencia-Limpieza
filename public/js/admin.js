@@ -294,9 +294,9 @@
     ev.preventDefault();
     const f = ev.target;
     try {
-      const emp = await api('POST', '/api/admin/employees', { name: f.elements.name.value, document: f.document.value, pin: f.pin.value });
+      const emp = await api('POST', '/api/admin/employees', { name: f.elements.name.value, document: f.document.value });
       f.reset();
-      flash('ok', `${emp.name} agregado. Ya puede fichar con su documento (${emp.document}) y su PIN.`);
+      flash('ok', `${emp.name} agregado. Ya puede fichar con su nombre y apellido y su DNI (${emp.document}).`);
       loadEmployees();
       f.elements.name.focus();
     } catch (err) {
@@ -310,7 +310,6 @@
     const f = $('form-edit-employee');
     f.elements.name.value = emp.name;
     f.document.value = emp.document;
-    f.pin.value = '';
     f.active.checked = emp.active;
     $('employee-msg').innerHTML = '';
     $('dlg-employee').showModal();
@@ -320,7 +319,6 @@
     ev.preventDefault();
     const f = ev.target;
     const body = { name: f.elements.name.value, document: f.document.value, active: f.active.checked };
-    if (f.pin.value) body.pin = f.pin.value;
     try {
       await api('PATCH', `/api/admin/employees/${editingEmployee.id}`, body);
       $('dlg-employee').close();

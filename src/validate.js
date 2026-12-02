@@ -7,16 +7,33 @@ class HttpError extends Error {
   }
 }
 
-/** Normaliza documento/legajo: sin puntos, espacios ni guiones; en mayúsculas. */
-function normalizeDocument(value) {
-  const doc = String(value ?? '')
-    .replace(/[.\s-]/g, '')
-    .toUpperCase();
-  return /^[A-Z0-9]{1,20}$/.test(doc) ? doc : null;
+/** Normaliza un DNI: sin puntos, espacios ni guiones. Devuelve null si no es válido. */
+function normalizeDni(value) {
+  const dni = String(value ?? '').replace(/[.\s-]/g, '');
+  return /^\d{6,10}$/.test(dni) ? dni : null;
 }
 
-function isValidPin(value) {
-  return /^\d{4,6}$/.test(String(value ?? ''));
+/** Palabras de un nombre en minúsculas y sin acentos: "María  Pérez" -> ['maria', 'perez'] */
+function nameWords(value) {
+  return String(value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+}
+
+/**
+ * ¿El nombre escrito corresponde al registrado? No distingue mayúsculas, acentos
+ * ni el orden, y acepta omitir un segundo nombre ("Maria Perez" para
+ * "María José Pérez"). Exige nombre y apellido (2 palabras) salvo que el
+ * registrado tenga una sola.
+ */
+function nameMatches(typed, registered) {
+  const t = nameWords(typed);
+  const r = nameWords(registered);
+  if (!t.length || t.length < Math.min(2, r.length)) return false;
+  return t.every((w) => r.includes(w));
 }
 
 function cleanName(value) {
@@ -48,4 +65,4 @@ function parseLocation(loc) {
   };
 }
 
-module.exports = { HttpError, normalizeDocument, isValidPin, cleanName, cleanNote, parseId, parseLocation };
+module.exports = { HttpError, normalizeDni, nameMatches, cleanName, cleanNote, parseId, parseLocation };

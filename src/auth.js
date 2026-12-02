@@ -22,6 +22,11 @@ function verifySecret(secret, stored) {
 // Hash usado para comparar en tiempo constante cuando el usuario no existe.
 const DUMMY_HASH = hashSecret(crypto.randomBytes(8).toString('hex'));
 
+// Contraseña inicial del usuario admin cuando no se define ADMIN_PASSWORD.
+// Solo se guarda el hash (scrypt) de una contraseña aleatoria larga: la contraseña
+// en sí la tiene quien instaló la app. Se cambia desde el panel (pestaña "Cuenta").
+const INITIAL_ADMIN_HASH = 'scrypt$EJH0rXvAzYB/vUT4WUcSmA==$21x/6Fq/3kesbRShRbCtJDnzKXooCD2M3xpgkhhT8qc=';
+
 function sha256(value) {
   return crypto.createHash('sha256').update(value).digest('hex');
 }
@@ -108,24 +113,27 @@ class RateLimiter {
   }
 }
 
-/** Crea el primer administrador si no existe ninguno. Devuelve la clave generada, si la hubo. */
+/**
+ * Crea el primer administrador si no existe ninguno, con ADMIN_PASSWORD o, si no
+ * está definida, con la contraseña inicial. Devuelve qué se usó, o null si ya existía.
+ */
 function ensureAdmin(db, { username, password }) {
   const count = db.prepare('SELECT COUNT(*) AS n FROM admins').get().n;
   if (count > 0) return null;
-  const generated = !password;
-  const pass = password || crypto.randomBytes(9).toString('base64url');
+  const hash = password ? hashSecret(password) : INITIAL_ADMIN_HASH;
   db.prepare('INSERT INTO admins (username, password_hash, created_at) VALUES (?, ?, ?)').run(
     username,
-    hashSecret(pass),
+    hash,
     new Date().toISOString()
   );
-  return { username, password: pass, generated };
+  return { username, fromEnv: Boolean(password) };
 }
 
 module.exports = {
   hashSecret,
   verifySecret,
   DUMMY_HASH,
+  INITIAL_ADMIN_HASH,
   createSession,
   findSession,
   deleteSession,

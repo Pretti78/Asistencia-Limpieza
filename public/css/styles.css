@@ -117,7 +117,8 @@ label.check input { width: 1.15rem; height: 1.15rem; margin: 0; }
 .clock-time { display: block; font-size: 3.2rem; font-weight: 700; letter-spacing: 1px; font-variant-numeric: tabular-nums; }
 .clock-date { display: block; color: var(--muted); text-transform: capitalize; }
 
-.kiosk input { font-size: 1.3rem; padding: 0.75rem; text-align: center; letter-spacing: 2px; }
+.kiosk input { font-size: 1.3rem; padding: 0.75rem; text-align: center; }
+.kiosk #dni { letter-spacing: 3px; }
 
 .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-top: 1rem; }
 
@@ -216,7 +217,7 @@ td .row-actions { display: flex; gap: 0.35rem; justify-content: flex-end; }
 .badge-red { background: var(--err-bg); color: var(--err-text); }
 .badge-blue { background: #dbeafe; color: #1e3a8a; }
 
-.form-inline { display: grid; grid-template-columns: 2fr 1.3fr 1fr auto; gap: 0.75rem; align-items: end; }
+.form-inline { display: grid; grid-template-columns: 2fr 1fr auto; gap: 0.75rem; align-items: end; }
 .form-inline label { margin: 0; }
 
 .login-box { max-width: 380px; margin: 10vh auto; }
