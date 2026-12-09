@@ -3,7 +3,7 @@ const express = require('express');
 const auth = require('../auth');
 const rec = require('../records');
 const t = require('../time');
-const { byName } = require('../buildings');
+const { byName, assignments, setAssignments } = require('../buildings');
 const { HttpError, normalizeDni, cleanName, cleanNote, parseId } = require('../validate');
 
 const MAX_RANGE_DAYS = 366;
@@ -80,8 +80,15 @@ module.exports = function adminRoutes({ db, config }) {
     return emp;
   }
 
-  function publicEmployee(e) {
-    return { id: e.id, name: e.name, document: e.document, active: !!e.active, record_count: e.record_count ?? undefined };
+  function publicEmployee(e, byEmployee = assignments(db).byEmployee) {
+    return {
+      id: e.id,
+      name: e.name,
+      document: e.document, // opcional: es un dato de la ficha, no se usa para fichar
+      active: !!e.active,
+      record_count: e.record_count ?? undefined,
+      buildings: byEmployee.get(e.id) || [],
+    };
   }
 
   function uniqueGuard(fn, message = 'Ya existe un empleado con ese DNI.') {
@@ -102,21 +109,43 @@ module.exports = function adminRoutes({ db, config }) {
       )
       .all()
       .sort((a, b) => b.active - a.active || a.name.localeCompare(b.name, 'es'));
-    res.json(rows.map(publicEmployee));
+    const { byEmployee } = assignments(db);
+    res.json(rows.map((e) => publicEmployee(e, byEmployee)));
   });
 
   const DNI_ERROR = 'DNI inválido: escribí solo los números (entre 6 y 10).';
 
+  // El DNI es opcional: es un dato de la ficha (sale en los reportes), no se usa para fichar.
+  function documentInput(value) {
+    if (value == null || String(value).trim() === '') return null;
+    const dni = normalizeDni(value);
+    if (!dni) throw new HttpError(400, DNI_ERROR);
+    return dni;
+  }
+
+  function buildingIdsInput(value) {
+    if (value === undefined) return undefined;
+    if (!Array.isArray(value)) throw new HttpError(400, 'Edificios inválidos.');
+    const ids = [...new Set(value.map(parseId))];
+    const exists = db.prepare('SELECT 1 FROM buildings WHERE id = ?');
+    if (ids.some((id) => !id || !exists.get(id))) throw new HttpError(400, 'Alguno de los edificios elegidos no existe.');
+    return ids;
+  }
+
   router.post('/employees', (req, res) => {
-    const name = cleanName(req.body?.name);
-    const document = normalizeDni(req.body?.document);
+    const body = req.body || {};
+    const name = cleanName(body.name);
     if (!name) throw new HttpError(400, 'Ingresá el nombre y apellido del empleado.');
-    if (!document) throw new HttpError(400, DNI_ERROR);
-    const id = uniqueGuard(
-      () =>
-        db
+    const document = documentInput(body.document);
+    const buildingIds = buildingIdsInput(body.building_ids) || [];
+    const id = uniqueGuard(() =>
+      db.transaction(() => {
+        const newId = db
           .prepare('INSERT INTO employees (name, document, active, created_at) VALUES (?, ?, 1, ?)')
-          .run(name, document, new Date().toISOString()).lastInsertRowid
+          .run(name, document, new Date().toISOString()).lastInsertRowid;
+        setAssignments(db, newId, buildingIds);
+        return newId;
+      })()
     );
     res.status(201).json(publicEmployee(getEmployee(id)));
   });
@@ -126,13 +155,16 @@ module.exports = function adminRoutes({ db, config }) {
     const emp = getEmployee(id);
     const body = req.body || {};
     const name = body.name === undefined ? emp.name : cleanName(body.name);
-    const document = body.document === undefined ? emp.document : normalizeDni(body.document);
-    const active = body.active === undefined ? emp.active : body.active ? 1 : 0;
     if (!name) throw new HttpError(400, 'Ingresá el nombre y apellido del empleado.');
-    if (!document) throw new HttpError(400, DNI_ERROR);
-    uniqueGuard(() => {
-      db.prepare('UPDATE employees SET name = ?, document = ?, active = ? WHERE id = ?').run(name, document, active, id);
-    });
+    const document = body.document === undefined ? emp.document : documentInput(body.document);
+    const active = body.active === undefined ? emp.active : body.active ? 1 : 0;
+    const buildingIds = buildingIdsInput(body.building_ids);
+    uniqueGuard(() =>
+      db.transaction(() => {
+        db.prepare('UPDATE employees SET name = ?, document = ?, active = ? WHERE id = ?').run(name, document, active, id);
+        if (buildingIds) setAssignments(db, id, buildingIds);
+      })()
+    );
     res.json(publicEmployee(getEmployee(id)));
   });
 
@@ -158,8 +190,14 @@ module.exports = function adminRoutes({ db, config }) {
     return b;
   }
 
-  function publicBuilding(b) {
-    return { id: b.id, name: b.name, active: !!b.active, record_count: b.record_count ?? undefined };
+  function publicBuilding(b, byBuilding = assignments(db).byBuilding) {
+    return {
+      id: b.id,
+      name: b.name,
+      active: !!b.active,
+      record_count: b.record_count ?? undefined,
+      employees: byBuilding.get(b.id) || [], // responsables asignados
+    };
   }
 
   router.get('/buildings', (req, res) => {
@@ -171,7 +209,8 @@ module.exports = function adminRoutes({ db, config }) {
       )
       .all()
       .sort((a, b) => b.active - a.active || byName(a, b));
-    res.json(rows.map(publicBuilding));
+    const { byBuilding } = assignments(db);
+    res.json(rows.map((b) => publicBuilding(b, byBuilding)));
   });
 
   router.post('/buildings', (req, res) => {
@@ -265,6 +304,7 @@ module.exports = function adminRoutes({ db, config }) {
       }
     }
     const byEmployeeName = (a, b) => a.localeCompare(b, 'es');
+    const { byBuilding } = assignments(db);
     const buildings = db
       .prepare('SELECT id, name, active FROM buildings')
       .all()
@@ -275,7 +315,8 @@ module.exports = function adminRoutes({ db, config }) {
         const working = a ? [...a.working.values()].sort((x, y) => byEmployeeName(x.name, y.name)) : [];
         const left = a ? [...a.left].filter(([id]) => !a.working.has(id)).map(([, name]) => name).sort(byEmployeeName) : [];
         const minutes = a ? a.minutes : 0;
-        return { id: b.id, name: b.name, working, left, minutes, duration: t.formatMinutes(minutes) };
+        const assigned = (byBuilding.get(b.id) || []).map((e) => e.name);
+        return { id: b.id, name: b.name, assigned, working, left, minutes, duration: t.formatMinutes(minutes) };
       });
 
     const since = t.startOfLocalDay(t.addDays(today, -31), opts.tz).toISOString();

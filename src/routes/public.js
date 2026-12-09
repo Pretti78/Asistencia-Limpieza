@@ -3,7 +3,7 @@ const express = require('express');
 const { RateLimiter } = require('../auth');
 const rec = require('../records');
 const t = require('../time');
-const { activeBuildings } = require('../buildings');
+const { activeBuildings, assignments } = require('../buildings');
 const { HttpError, normalizeDni, nameMatches, parseId, parseLocation } = require('../validate');
 
 const WINDOW = 15 * 60 * 1000;
@@ -15,13 +15,22 @@ module.exports = function publicRoutes({ db, config }) {
   const perIp = new RateLimiter({ max: 30, windowMs: WINDOW });
   const opts = { tz: config.timezone, maxShiftHours: config.maxShiftHours };
 
-  // El empleado se identifica con su nombre y apellido + su DNI.
+  // El empleado elige su nombre de la lista (employee_id): no se pide DNI.
   function authenticate(req) {
+    const employeeId = parseId(req.body?.employee_id);
+    if (!employeeId) return authenticateByNameAndDni(req);
+    const emp = db.prepare('SELECT * FROM employees WHERE id = ?').get(employeeId);
+    if (!emp) throw new HttpError(400, 'No encontramos tu nombre. Recargá la página y elegilo de nuevo.');
+    if (!emp.active) throw new HttpError(403, 'Tu usuario está desactivado. Consultá con el encargado.');
+    return emp;
+  }
+
+  // Pantallas de versiones anteriores (por ejemplo, una tablet que no se recargó):
+  // mandan el nombre escrito + DNI. Se siguen aceptando, con límite de intentos.
+  function authenticateByNameAndDni(req) {
     const name = String(req.body?.name ?? '').trim();
     const dni = normalizeDni(req.body?.dni);
-    if (!name || !dni) {
-      throw new HttpError(400, 'Escribí tu nombre y apellido y tu DNI (solo números).');
-    }
+    if (!name || !dni) throw new HttpError(400, 'Elegí tu nombre de la lista.');
     const ipKey = req.ip;
     const empKey = `${req.ip}|${dni}`;
     if (perIp.blocked(ipKey) || perEmployee.blocked(empKey)) {
@@ -63,6 +72,22 @@ module.exports = function publicRoutes({ db, config }) {
 
   router.get('/edificios', (req, res) => {
     res.json(activeBuildings(db));
+  });
+
+  // Personas que pueden fichar (las activas), con sus edificios asignados.
+  router.get('/empleados', (req, res) => {
+    const { byEmployee } = assignments(db);
+    const employees = db
+      .prepare('SELECT id, name FROM employees WHERE active = 1')
+      .all()
+      .sort((a, b) => a.name.localeCompare(b.name, 'es'));
+    res.json(
+      employees.map((e) => ({
+        id: e.id,
+        name: e.name,
+        building_ids: (byEmployee.get(e.id) || []).filter((b) => b.active).map((b) => b.id),
+      }))
+    );
   });
 
   router.post('/fichar', (req, res) => {
