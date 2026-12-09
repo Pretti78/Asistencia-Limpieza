@@ -2,7 +2,7 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const Database = require('better-sqlite3');
-const { openDb, MIGRATIONS } = require('../src/db');
+const { openDb, MIGRATIONS, INITIAL_BUILDINGS } = require('../src/db');
 const { ensureAdmin, INITIAL_ADMIN_HASH, hashSecret, verifySecret } = require('../src/auth');
 const { nameMatches, normalizeDni } = require('../src/validate');
 const { createApp } = require('../src/app');
@@ -15,6 +15,7 @@ let db;
 let server;
 let base;
 let cookie = '';
+let edificio; // edificio que se usa por defecto al fichar la entrada
 
 async function call(method, path, body, { auth = true } = {}) {
   const res = await fetch(base + path, {
@@ -35,8 +36,14 @@ async function call(method, path, body, { auth = true } = {}) {
   return { status: res.status, data, headers: res.headers };
 }
 
-function fichar(name, dni, type) {
-  return call('POST', '/api/fichar', { name, dni, type }, { auth: false });
+function fichar(name, dni, type, buildingId = edificio.id) {
+  const body = { name, dni, type };
+  if (type === 'entrada' && buildingId != null) body.building_id = buildingId;
+  return call('POST', '/api/fichar', body, { auth: false });
+}
+
+function buildingId(name) {
+  return db.prepare('SELECT id FROM buildings WHERE name = ?').get(name).id;
 }
 
 /** Mueve hacia atrás la entrada del registro abierto de un empleado. */
@@ -48,6 +55,7 @@ function backdateOpen(employeeId, hours) {
 before(async () => {
   db = openDb(':memory:');
   db.prepare('UPDATE admins SET password_hash = ? WHERE username = ?').run(hashSecret('clave-segura'), 'admin');
+  edificio = db.prepare('SELECT id, name FROM buildings WHERE name = ?').get('43 n° 470');
   const app = createApp({ db, config });
   await new Promise((resolve) => {
     server = app.listen(0, '127.0.0.1', resolve);
@@ -117,6 +125,8 @@ test('la migración desde la versión con PIN conserva los datos y restablece el
     assert.equal(admin.password_hash, INITIAL_ADMIN_HASH);
     assert.ok(!verifySecret('desconocida', admin.password_hash));
     assert.equal(migrated.prepare('SELECT COUNT(*) AS n FROM sessions').get().n, 0, 'cierra las sesiones');
+    assert.equal(migrated.prepare('SELECT COUNT(*) AS n FROM buildings WHERE active = 1').get().n, INITIAL_BUILDINGS.length);
+    assert.equal(migrated.prepare('SELECT building_id FROM records').get().building_id, null, 'los registros viejos quedan sin edificio');
   } finally {
     migrated.close();
     for (const ext of ['', '-wal', '-shm']) fs.rmSync(file + ext, { force: true });
@@ -195,7 +205,7 @@ test('guarda la ubicación si el navegador la envía', async () => {
   const res = await call(
     'POST',
     '/api/fichar',
-    { name: 'Juan Gómez', dni: '28999888', type: 'entrada', location: { lat: -34.6037, lng: -58.3816, accuracy: 15 } },
+    { name: 'Juan Gómez', dni: '28999888', type: 'entrada', building_id: edificio.id, location: { lat: -34.6037, lng: -58.3816, accuracy: 15 } },
     { auth: false }
   );
   assert.equal(res.status, 200);
@@ -226,6 +236,78 @@ test('un empleado desactivado no puede fichar', async () => {
   assert.equal(del.status, 200, 'se puede eliminar si no tiene registros');
 });
 
+test('la pantalla de fichaje lista los edificios activos ordenados', async () => {
+  const res = await call('GET', '/api/edificios', null, { auth: false });
+  assert.equal(res.status, 200);
+  assert.equal(res.data.length, INITIAL_BUILDINGS.length);
+  assert.deepEqual(
+    res.data.slice(0, 4).map((b) => b.name),
+    ['3 n° 737', '6 n° 616', '13 n° 244', '18 n° 390'],
+    'ordena teniendo en cuenta los números'
+  );
+  assert.deepEqual(Object.keys(res.data[0]).sort(), ['id', 'name']);
+});
+
+test('la entrada pide el edificio y queda guardado en el registro', async () => {
+  const laura = await call('POST', '/api/admin/employees', { name: 'Laura Díaz', document: '27555666' });
+  const otro = buildingId('38 y 122');
+
+  const sinEdificio = await fichar('Laura Díaz', '27555666', 'entrada', null);
+  assert.equal(sinEdificio.status, 400);
+  assert.match(sinEdificio.data.error, /Elegí el edificio/);
+
+  const inexistente = await fichar('Laura Díaz', '27555666', 'entrada', 99999);
+  assert.equal(inexistente.status, 400);
+
+  const ok = await fichar('Laura Díaz', '27555666', 'entrada', otro);
+  assert.equal(ok.status, 200);
+  assert.equal(ok.data.record.building_id, otro);
+  assert.equal(ok.data.record.building_name, '38 y 122');
+
+  const dup = await fichar('Laura Díaz', '27555666', 'entrada', otro);
+  assert.equal(dup.status, 409);
+  assert.match(dup.data.error, /en 38 y 122/, 'avisa en qué edificio está la entrada abierta');
+
+  backdateOpen(laura.data.id, 3);
+  const salida = await fichar('Laura Díaz', '27555666', 'salida');
+  assert.equal(salida.status, 200, 'la salida no pide edificio');
+  assert.equal(salida.data.record.building_name, '38 y 122');
+
+  const mine = await call('POST', '/api/mis-registros', { name: 'Laura Díaz', dni: '27555666' }, { auth: false });
+  assert.equal(mine.data.records[0].building_name, '38 y 122');
+});
+
+test('administración de edificios', async () => {
+  const add = await call('POST', '/api/admin/buildings', { name: '  Torre   Norte ' });
+  assert.equal(add.status, 201);
+  assert.equal(add.data.name, 'Torre Norte');
+  assert.equal(add.data.active, true);
+
+  assert.equal((await call('POST', '/api/admin/buildings', { name: 'torre norte' })).status, 409, 'no repite nombres');
+  assert.equal((await call('POST', '/api/admin/buildings', { name: '   ' })).status, 400);
+
+  const renamed = await call('PATCH', `/api/admin/buildings/${add.data.id}`, { name: 'Torre Sur' });
+  assert.equal(renamed.status, 200);
+  assert.equal(renamed.data.name, 'Torre Sur');
+  assert.equal((await call('PATCH', `/api/admin/buildings/${add.data.id}`, { name: '38 Y 122' })).status, 409);
+
+  const off = await call('PATCH', `/api/admin/buildings/${add.data.id}`, { active: false });
+  assert.equal(off.data.active, false);
+  const publicList = await call('GET', '/api/edificios', null, { auth: false });
+  assert.ok(!publicList.data.some((b) => b.id === add.data.id), 'un edificio inactivo no se ofrece');
+  const res = await fichar('Juan Gómez', '28999888', 'entrada', add.data.id);
+  assert.equal(res.status, 400);
+  assert.match(res.data.error, /ya no está disponible/);
+
+  const list = await call('GET', '/api/admin/buildings');
+  assert.equal(list.data.at(-1).name, 'Torre Sur', 'los inactivos van al final');
+  assert.equal(list.data.find((b) => b.name === '38 y 122').record_count, 1);
+
+  assert.equal((await call('DELETE', `/api/admin/buildings/${add.data.id}`)).status, 200, 'se borra si no tiene registros');
+  assert.equal((await call('DELETE', `/api/admin/buildings/${buildingId('38 y 122')}`)).status, 409, 'con historial solo se desactiva');
+  assert.equal((await call('DELETE', '/api/admin/buildings/99999')).status, 404);
+});
+
 test('una entrada olvidada no bloquea la siguiente y aparece como "sin salida"', async () => {
   // Juan tiene una entrada abierta; la llevamos 20 h atrás (más que la jornada máxima)
   backdateOpen(juan.id, 20);
@@ -238,6 +320,25 @@ test('una entrada olvidada no bloquea la siguiente y aparece como "sin salida"',
   assert.equal(today.data.incomplete[0].employee_name, 'Juan Gómez');
   const juanHoy = today.data.employees.find((e) => e.id === juan.id);
   assert.equal(juanHoy.status, 'adentro');
+});
+
+test('"Hoy" muestra quién está en cada edificio', async () => {
+  const today = await call('GET', '/api/admin/today');
+  assert.equal(today.status, 200);
+  assert.equal(today.data.employees.find((e) => e.id === juan.id).building, '43 n° 470');
+  assert.equal(today.data.employees.find((e) => e.name === 'Laura Díaz').building, '38 y 122');
+
+  const b43 = today.data.buildings.find((b) => b.name === '43 n° 470');
+  assert.deepEqual(b43.working.map((w) => w.name), ['Juan Gómez']);
+  assert.match(b43.working[0].since, /^\d{2}:\d{2}$/);
+  const b38 = today.data.buildings.find((b) => b.name === '38 y 122');
+  assert.deepEqual(b38.working, []);
+  assert.deepEqual(b38.left, ['Laura Díaz']);
+  assert.ok(Math.abs(b38.minutes - 180) <= 1);
+  const idle = today.data.buildings.find((b) => b.name === '3 n° 737');
+  assert.deepEqual([idle.working, idle.left, idle.minutes], [[], [], 0]);
+  assert.equal(today.data.buildings.length, INITIAL_BUILDINGS.length, 'lista todos los edificios activos');
+  assert.equal(today.data.incomplete[0].building_name, '43 n° 470');
 });
 
 test('correcciones manuales y reportes', async () => {
@@ -281,13 +382,72 @@ test('correcciones manuales y reportes', async () => {
   assert.match(csv.data, /María Pérez;30123456;2;2;14:30;14,50/);
 
   const detalle = await call('GET', `/api/admin/report.csv?from=2026-03-01&to=2026-03-31&type=detalle`);
-  assert.match(detalle.data, /02\/03\/2026;María Pérez;30123456;08:00;15:30;7:30;7,50;Completo;Sí;Cargado por el encargado/);
+  assert.match(detalle.data, /02\/03\/2026;María Pérez;30123456;;08:00;15:30;7:30;7,50;Completo;Sí;Cargado por el encargado/);
 
   const badRange = await call('GET', '/api/admin/report?from=2026-03-31&to=2026-03-01');
   assert.equal(badRange.status, 400);
 
   const del = await call('DELETE', `/api/admin/records/${second.data.id}`);
   assert.equal(del.status, 200);
+});
+
+test('reportes y correcciones por edificio', async () => {
+  const b38 = buildingId('38 y 122');
+  const r1 = await call('POST', '/api/admin/records', { employee_id: maria.id, building_id: edificio.id, entry: '2026-04-06T08:00', exit: '2026-04-06T12:00' });
+  assert.equal(r1.status, 201);
+  assert.equal(r1.data.building_name, '43 n° 470');
+  const r2 = await call('POST', '/api/admin/records', { employee_id: maria.id, building_id: b38, entry: '2026-04-07T08:00', exit: '2026-04-07T11:00' });
+  assert.equal(r2.status, 201);
+  const r3 = await call('POST', '/api/admin/records', { employee_id: juan.id, entry: '2026-04-07T13:00', exit: '2026-04-07T15:00' });
+  assert.equal(r3.status, 201);
+  assert.equal(r3.data.building_id, null, 'en una carga manual el edificio es opcional');
+  const bad = await call('POST', '/api/admin/records', { employee_id: juan.id, building_id: 99999, entry: '2026-04-08T13:00', exit: '2026-04-08T15:00' });
+  assert.equal(bad.status, 400);
+
+  const rep = await call('GET', '/api/admin/report?from=2026-04-01&to=2026-04-30');
+  assert.deepEqual(
+    rep.data.by_building.map((b) => [b.building_name, b.employees, b.days, b.records, b.hours]),
+    [
+      ['38 y 122', 1, 1, 1, '3:00'],
+      ['43 n° 470', 1, 1, 1, '4:00'],
+      ['Sin edificio', 1, 1, 1, '2:00'],
+    ]
+  );
+  assert.equal(rep.data.records.find((r) => r.id === r2.data.id).building_name, '38 y 122');
+
+  const filtered = await call('GET', `/api/admin/report?from=2026-04-01&to=2026-04-30&building_id=${edificio.id}`);
+  assert.deepEqual(filtered.data.records.map((r) => r.id), [r1.data.id]);
+  assert.equal(filtered.data.totals.hours, '4:00');
+
+  const csv = await call('GET', '/api/admin/report.csv?from=2026-04-01&to=2026-04-30&type=edificios');
+  assert.match(csv.headers.get('content-disposition'), /asistencia-edificios-2026-04-01_a_2026-04-30\.csv/);
+  assert.match(csv.data, /Edificio;Empleados;Días;Registros;Horas \(h:mm\);Horas \(decimal\);Sin salida/);
+  assert.match(csv.data, /38 y 122;1;1;1;3:00;3,00;0/);
+  assert.match(csv.data, /TOTAL;2;;3;9:00;9,00;0/);
+  const detalle = await call('GET', '/api/admin/report.csv?from=2026-04-01&to=2026-04-30&type=detalle');
+  assert.match(detalle.data, /06\/04\/2026;María Pérez;30123456;43 n° 470;08:00;12:00/);
+
+  const set = await call('PATCH', `/api/admin/records/${r3.data.id}`, { entry: '2026-04-07T13:00', exit: '2026-04-07T15:00', building_id: b38 });
+  assert.equal(set.data.building_name, '38 y 122', 'se puede corregir el edificio');
+  const keep = await call('PATCH', `/api/admin/records/${r3.data.id}`, { entry: '2026-04-07T13:00', exit: '2026-04-07T16:00' });
+  assert.equal(keep.data.building_name, '38 y 122', 'si no se manda, se conserva');
+  const clear = await call('PATCH', `/api/admin/records/${r3.data.id}`, { entry: '2026-04-07T13:00', exit: '2026-04-07T16:00', building_id: null });
+  assert.equal(clear.data.building_id, null);
+});
+
+test('si no hay edificios activos, la entrada no lo pide', async () => {
+  const active = db.prepare('SELECT id FROM buildings WHERE active = 1').all().map((b) => b.id);
+  db.prepare('UPDATE buildings SET active = 0').run();
+  try {
+    assert.deepEqual((await call('GET', '/api/edificios', null, { auth: false })).data, []);
+    await call('POST', '/api/admin/employees', { name: 'Pedro Ruiz', document: '26444555' });
+    const res = await fichar('Pedro Ruiz', '26444555', 'entrada', null);
+    assert.equal(res.status, 200);
+    assert.equal(res.data.record.building_name, null);
+  } finally {
+    const reactivate = db.prepare('UPDATE buildings SET active = 1 WHERE id = ?');
+    for (const id of active) reactivate.run(id);
+  }
 });
 
 test('no se elimina un empleado con historial', async () => {

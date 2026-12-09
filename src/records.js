@@ -1,10 +1,12 @@
 'use strict';
 const t = require('./time');
+const { compareNames } = require('./buildings');
 
 const SELECT_RECORD = `
-  SELECT r.*, e.name AS employee_name, e.document AS employee_document
+  SELECT r.*, e.name AS employee_name, e.document AS employee_document, b.name AS building_name
     FROM records r
-    JOIN employees e ON e.id = r.employee_id`;
+    JOIN employees e ON e.id = r.employee_id
+    LEFT JOIN buildings b ON b.id = r.building_id`;
 
 /**
  * Estado de un registro:
@@ -39,6 +41,8 @@ function serializeRecord(row, { tz, maxShiftHours, now = new Date() }) {
     employee_id: row.employee_id,
     employee_name: row.employee_name,
     employee_document: row.employee_document,
+    building_id: row.building_id ?? null,
+    building_name: row.building_name ?? null,
     date,
     date_display: t.displayDate(date),
     entry_at: row.entry_at,
@@ -75,7 +79,7 @@ function getRecord(db, id) {
 }
 
 /** Registros cuya entrada cae entre las fechas locales from..to (inclusive). */
-function listRecords(db, { from, to, employeeId }, { tz }) {
+function listRecords(db, { from, to, employeeId, buildingId }, { tz }) {
   const start = t.startOfLocalDay(from, tz).toISOString();
   const end = t.startOfLocalDay(t.addDays(to, 1), tz).toISOString();
   const params = [start, end];
@@ -83,6 +87,10 @@ function listRecords(db, { from, to, employeeId }, { tz }) {
   if (employeeId) {
     where += ' AND r.employee_id = ?';
     params.push(employeeId);
+  }
+  if (buildingId) {
+    where += ' AND r.building_id = ?';
+    params.push(buildingId);
   }
   return db.prepare(`${SELECT_RECORD} WHERE ${where} ORDER BY r.entry_at, e.name`).all(...params);
 }
@@ -133,6 +141,7 @@ function buildReport(db, filters, opts) {
     from: filters.from,
     to: filters.to,
     summary,
+    by_building: summarizeByBuilding(records),
     records,
     totals: {
       employees: summary.length,
@@ -142,6 +151,35 @@ function buildReport(db, filters, opts) {
       incomplete: summary.reduce((acc, s) => acc + s.incomplete, 0),
     },
   };
+}
+
+/** Resumen por edificio. Los registros sin edificio (anteriores a esta función) van al final. */
+function summarizeByBuilding(records) {
+  const map = new Map();
+  for (const r of records) {
+    const key = r.building_id ?? 0;
+    let s = map.get(key);
+    if (!s) {
+      s = {
+        building_id: r.building_id,
+        building_name: r.building_name ?? 'Sin edificio',
+        employees: new Set(),
+        days: new Set(),
+        records: 0,
+        minutes: 0,
+        incomplete: 0,
+      };
+      map.set(key, s);
+    }
+    s.employees.add(r.employee_id);
+    s.days.add(r.date);
+    s.records++;
+    if (r.minutes != null) s.minutes += r.minutes;
+    if (r.status === 'sin_salida') s.incomplete++;
+  }
+  return [...map.values()]
+    .map((s) => ({ ...s, employees: s.employees.size, days: s.days.size, hours: t.formatMinutes(s.minutes) }))
+    .sort((a, b) => (a.building_id == null) - (b.building_id == null) || compareNames(a.building_name, b.building_name));
 }
 
 // ---------- CSV (separador ";" y BOM para que Excel en español lo abra bien) ----------
@@ -181,12 +219,28 @@ function reportCsv(report, type) {
       ['TOTAL', '', '', report.totals.records, report.totals.hours, decimalHours(report.totals.minutes), '', report.totals.incomplete],
     ]);
   }
+  if (type === 'edificios') {
+    return csv([
+      ['Edificio', 'Empleados', 'Días', 'Registros', 'Horas (h:mm)', 'Horas (decimal)', 'Sin salida'],
+      ...report.by_building.map((s) => [
+        s.building_name,
+        s.employees,
+        s.days,
+        s.records,
+        s.hours,
+        decimalHours(s.minutes),
+        s.incomplete,
+      ]),
+      ['TOTAL', report.totals.employees, '', report.totals.records, report.totals.hours, decimalHours(report.totals.minutes), report.totals.incomplete],
+    ]);
+  }
   return csv([
-    ['Fecha', 'Empleado', 'DNI', 'Entrada', 'Salida', 'Horas (h:mm)', 'Horas (decimal)', 'Estado', 'Corregido manualmente', 'Nota', 'Ubicación entrada', 'Ubicación salida'],
+    ['Fecha', 'Empleado', 'DNI', 'Edificio', 'Entrada', 'Salida', 'Horas (h:mm)', 'Horas (decimal)', 'Estado', 'Corregido manualmente', 'Nota', 'Ubicación entrada', 'Ubicación salida'],
     ...report.records.map((r) => [
       r.date_display,
       r.employee_name,
       r.employee_document,
+      r.building_name ?? '',
       r.entry_time,
       r.exit_time ? (r.exit_date_display ? `${r.exit_date_display} ${r.exit_time}` : r.exit_time) : '',
       r.duration,
@@ -201,6 +255,7 @@ function reportCsv(report, type) {
 }
 
 module.exports = {
+  SELECT_RECORD,
   serializeRecord,
   findOpenRecord,
   getRecord,

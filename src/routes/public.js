@@ -3,7 +3,8 @@ const express = require('express');
 const { RateLimiter } = require('../auth');
 const rec = require('../records');
 const t = require('../time');
-const { HttpError, normalizeDni, nameMatches, parseLocation } = require('../validate');
+const { activeBuildings } = require('../buildings');
+const { HttpError, normalizeDni, nameMatches, parseId, parseLocation } = require('../validate');
 
 const WINDOW = 15 * 60 * 1000;
 const MIN_SHIFT_MS = 60 * 1000; // evita una salida accidental justo después de la entrada
@@ -41,16 +42,33 @@ module.exports = function publicRoutes({ db, config }) {
     const d = new Date(row.entry_at);
     const date = t.localDate(d, opts.tz);
     const today = t.localDate(new Date(), opts.tz);
-    return date === today ? `a las ${t.localTime(d, opts.tz)}` : `el ${t.displayDate(date)} a las ${t.localTime(d, opts.tz)}`;
+    const at = date === today ? `a las ${t.localTime(d, opts.tz)}` : `el ${t.displayDate(date)} a las ${t.localTime(d, opts.tz)}`;
+    return row.building_name ? `${at} en ${row.building_name}` : at;
+  }
+
+  // El edificio se elige al marcar la entrada. Si no hay ninguno activo, no se pide.
+  function entryBuilding(value) {
+    const buildings = activeBuildings(db);
+    if (!buildings.length) return null;
+    const id = parseId(value);
+    if (!id) throw new HttpError(400, 'Elegí el edificio en el que vas a trabajar.');
+    const building = buildings.find((b) => b.id === id);
+    if (!building) throw new HttpError(400, 'Ese edificio ya no está disponible. Elegí otro de la lista.');
+    return building;
   }
 
   router.get('/config', (req, res) => {
     res.json({ appName: config.appName, timezone: config.timezone });
   });
 
+  router.get('/edificios', (req, res) => {
+    res.json(activeBuildings(db));
+  });
+
   router.post('/fichar', (req, res) => {
     const type = req.body?.type;
     if (type !== 'entrada' && type !== 'salida') throw new HttpError(400, 'Tipo de registro inválido.');
+    const building = type === 'entrada' ? entryBuilding(req.body.building_id) : null;
     const emp = authenticate(req);
     const now = new Date();
     const nowIso = now.toISOString();
@@ -64,10 +82,11 @@ module.exports = function publicRoutes({ db, config }) {
       }
       id = db
         .prepare(
-          `INSERT INTO records (employee_id, entry_at, entry_lat, entry_lng, entry_accuracy, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`
+          `INSERT INTO records (employee_id, building_id, entry_at, entry_lat, entry_lng, entry_accuracy, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
         )
-        .run(emp.id, nowIso, loc?.lat ?? null, loc?.lng ?? null, loc?.accuracy ?? null, nowIso, nowIso).lastInsertRowid;
+        .run(emp.id, building?.id ?? null, nowIso, loc?.lat ?? null, loc?.lng ?? null, loc?.accuracy ?? null, nowIso, nowIso)
+        .lastInsertRowid;
     } else {
       if (!open) {
         throw new HttpError(409, 'No tenés una entrada abierta. Registrá primero la entrada; si te olvidaste, avisale al encargado.');
@@ -88,13 +107,7 @@ module.exports = function publicRoutes({ db, config }) {
   router.post('/mis-registros', (req, res) => {
     const emp = authenticate(req);
     const now = new Date();
-    const rows = db
-      .prepare(
-        `SELECT r.*, e.name AS employee_name, e.document AS employee_document
-           FROM records r JOIN employees e ON e.id = r.employee_id
-          WHERE r.employee_id = ? ORDER BY r.entry_at DESC LIMIT 10`
-      )
-      .all(emp.id);
+    const rows = db.prepare(`${rec.SELECT_RECORD} WHERE r.employee_id = ? ORDER BY r.entry_at DESC LIMIT 10`).all(emp.id);
     const records = rows.map((r) => rec.serializeRecord(r, { ...opts, now }));
     res.json({
       employee: emp.name,

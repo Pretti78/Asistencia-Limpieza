@@ -3,6 +3,7 @@ const express = require('express');
 const auth = require('../auth');
 const rec = require('../records');
 const t = require('../time');
+const { byName } = require('../buildings');
 const { HttpError, normalizeDni, cleanName, cleanNote, parseId } = require('../validate');
 
 const MAX_RANGE_DAYS = 366;
@@ -83,11 +84,11 @@ module.exports = function adminRoutes({ db, config }) {
     return { id: e.id, name: e.name, document: e.document, active: !!e.active, record_count: e.record_count ?? undefined };
   }
 
-  function uniqueGuard(fn) {
+  function uniqueGuard(fn, message = 'Ya existe un empleado con ese DNI.') {
     try {
       return fn();
     } catch (err) {
-      if (err.code === 'SQLITE_CONSTRAINT_UNIQUE') throw new HttpError(409, 'Ya existe un empleado con ese DNI.');
+      if (err.code === 'SQLITE_CONSTRAINT_UNIQUE') throw new HttpError(409, message);
       throw err;
     }
   }
@@ -146,6 +147,69 @@ module.exports = function adminRoutes({ db, config }) {
     res.json({ ok: true });
   });
 
+  // ---------- Edificios ----------
+
+  const BUILDING_NAME_ERROR = 'Ingresá la dirección o el nombre del edificio.';
+  const BUILDING_DUPLICATE = 'Ya existe un edificio con ese nombre.';
+
+  function getBuilding(id) {
+    const b = db.prepare('SELECT id, name, active FROM buildings WHERE id = ?').get(id);
+    if (!b) throw new HttpError(404, 'Edificio no encontrado.');
+    return b;
+  }
+
+  function publicBuilding(b) {
+    return { id: b.id, name: b.name, active: !!b.active, record_count: b.record_count ?? undefined };
+  }
+
+  router.get('/buildings', (req, res) => {
+    const rows = db
+      .prepare(
+        `SELECT b.id, b.name, b.active,
+                (SELECT COUNT(*) FROM records r WHERE r.building_id = b.id) AS record_count
+           FROM buildings b`
+      )
+      .all()
+      .sort((a, b) => b.active - a.active || byName(a, b));
+    res.json(rows.map(publicBuilding));
+  });
+
+  router.post('/buildings', (req, res) => {
+    const name = cleanName(req.body?.name);
+    if (!name) throw new HttpError(400, BUILDING_NAME_ERROR);
+    const id = uniqueGuard(
+      () =>
+        db.prepare('INSERT INTO buildings (name, active, created_at) VALUES (?, 1, ?)').run(name, new Date().toISOString())
+          .lastInsertRowid,
+      BUILDING_DUPLICATE
+    );
+    res.status(201).json(publicBuilding(getBuilding(id)));
+  });
+
+  router.patch('/buildings/:id', (req, res) => {
+    const id = parseId(req.params.id);
+    const building = getBuilding(id);
+    const body = req.body || {};
+    const name = body.name === undefined ? building.name : cleanName(body.name);
+    const active = body.active === undefined ? building.active : body.active ? 1 : 0;
+    if (!name) throw new HttpError(400, BUILDING_NAME_ERROR);
+    uniqueGuard(() => {
+      db.prepare('UPDATE buildings SET name = ?, active = ? WHERE id = ?').run(name, active, id);
+    }, BUILDING_DUPLICATE);
+    res.json(publicBuilding(getBuilding(id)));
+  });
+
+  router.delete('/buildings/:id', (req, res) => {
+    const id = parseId(req.params.id);
+    getBuilding(id);
+    const { n } = db.prepare('SELECT COUNT(*) AS n FROM records WHERE building_id = ?').get(id);
+    if (n > 0) {
+      throw new HttpError(409, 'Este edificio tiene registros de asistencia. Desactivalo en lugar de eliminarlo para conservar el historial.');
+    }
+    db.prepare('DELETE FROM buildings WHERE id = ?').run(id);
+    res.json({ ok: true });
+  });
+
   // ---------- Hoy ----------
 
   router.get('/today', (req, res) => {
@@ -159,27 +223,25 @@ module.exports = function adminRoutes({ db, config }) {
       .all()
       .sort((a, b) => a.name.localeCompare(b.name, 'es'));
     const rows = db
-      .prepare(
-        `SELECT r.*, e.name AS employee_name, e.document AS employee_document
-           FROM records r JOIN employees e ON e.id = r.employee_id
-          WHERE r.entry_at >= ? OR (r.exit_at IS NULL AND r.entry_at >= ?)
-          ORDER BY r.entry_at`
-      )
+      .prepare(`${rec.SELECT_RECORD} WHERE r.entry_at >= ? OR (r.exit_at IS NULL AND r.entry_at >= ?) ORDER BY r.entry_at`)
       .all(start, openSince)
       .map((r) => rec.serializeRecord(r, { ...opts, now }));
+    const elapsed = (r) => Math.max(0, Math.round((now - new Date(r.entry_at)) / 60000));
 
     const list = employees.map((e) => {
       const mine = rows.filter((r) => r.employee_id === e.id);
       const open = mine.find((r) => r.status === 'abierto');
       const done = mine.filter((r) => r.minutes != null);
       let minutes = done.reduce((acc, r) => acc + r.minutes, 0);
-      if (open) minutes += Math.max(0, Math.round((now - new Date(open.entry_at)) / 60000));
+      if (open) minutes += elapsed(open);
       const status = open ? 'adentro' : mine.length ? 'salio' : 'sin_registro';
       return {
         id: e.id,
         name: e.name,
         document: e.document,
         status,
+        // Donde está ahora o, si ya se fue, donde estuvo por última vez hoy.
+        building: (open || mine[mine.length - 1])?.building_name ?? null,
         first_entry: mine[0]?.entry_time ?? null,
         last_exit: !open && done.length ? done[done.length - 1].exit_time : null,
         minutes,
@@ -188,14 +250,37 @@ module.exports = function adminRoutes({ db, config }) {
       };
     });
 
+    // Quién está y quién estuvo hoy en cada edificio.
+    const activity = new Map();
+    for (const r of rows) {
+      if (!r.building_id) continue;
+      let a = activity.get(r.building_id);
+      if (!a) activity.set(r.building_id, (a = { working: new Map(), left: new Map(), minutes: 0 }));
+      if (r.status === 'abierto') {
+        a.working.set(r.employee_id, { name: r.employee_name, since: r.entry_time });
+        a.minutes += elapsed(r);
+      } else {
+        a.left.set(r.employee_id, r.employee_name);
+        a.minutes += r.minutes ?? 0;
+      }
+    }
+    const byEmployeeName = (a, b) => a.localeCompare(b, 'es');
+    const buildings = db
+      .prepare('SELECT id, name, active FROM buildings')
+      .all()
+      .filter((b) => b.active || activity.has(b.id))
+      .sort(byName)
+      .map((b) => {
+        const a = activity.get(b.id);
+        const working = a ? [...a.working.values()].sort((x, y) => byEmployeeName(x.name, y.name)) : [];
+        const left = a ? [...a.left].filter(([id]) => !a.working.has(id)).map(([, name]) => name).sort(byEmployeeName) : [];
+        const minutes = a ? a.minutes : 0;
+        return { id: b.id, name: b.name, working, left, minutes, duration: t.formatMinutes(minutes) };
+      });
+
     const since = t.startOfLocalDay(t.addDays(today, -31), opts.tz).toISOString();
     const incomplete = db
-      .prepare(
-        `SELECT r.*, e.name AS employee_name, e.document AS employee_document
-           FROM records r JOIN employees e ON e.id = r.employee_id
-          WHERE r.exit_at IS NULL AND r.entry_at >= ? AND r.entry_at < ?
-          ORDER BY r.entry_at DESC`
-      )
+      .prepare(`${rec.SELECT_RECORD} WHERE r.exit_at IS NULL AND r.entry_at >= ? AND r.entry_at < ? ORDER BY r.entry_at DESC`)
       .all(since, openSince)
       .map((r) => rec.serializeRecord(r, { ...opts, now }));
 
@@ -208,6 +293,7 @@ module.exports = function adminRoutes({ db, config }) {
         sin_registro: list.filter((e) => e.status === 'sin_registro').length,
       },
       employees: list,
+      buildings,
       incomplete,
     });
   });
@@ -225,7 +311,12 @@ module.exports = function adminRoutes({ db, config }) {
       employeeId = parseId(query.employee_id);
       if (!employeeId) throw new HttpError(400, 'Empleado inválido.');
     }
-    return { from, to, employeeId };
+    let buildingId = null;
+    if (query.building_id) {
+      buildingId = parseId(query.building_id);
+      if (!buildingId) throw new HttpError(400, 'Edificio inválido.');
+    }
+    return { from, to, employeeId, buildingId };
   }
 
   router.get('/report', (req, res) => {
@@ -234,7 +325,7 @@ module.exports = function adminRoutes({ db, config }) {
 
   router.get('/report.csv', (req, res) => {
     const filters = reportFilters(req.query);
-    const type = req.query.type === 'resumen' ? 'resumen' : 'detalle';
+    const type = ['resumen', 'edificios'].includes(req.query.type) ? req.query.type : 'detalle';
     const report = rec.buildReport(db, filters, opts);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="asistencia-${type}-${filters.from}_a_${filters.to}.csv"`);
@@ -272,19 +363,29 @@ module.exports = function adminRoutes({ db, config }) {
     return { entry: entry.toISOString(), exit: exit ? exit.toISOString() : null, note: cleanNote(body.note) };
   }
 
+  // En las correcciones el edificio es opcional (los registros viejos no lo tienen)
+  // y puede ser uno desactivado.
+  function buildingInput(value) {
+    if (value == null || value === '') return null;
+    const id = parseId(value);
+    if (!id || !db.prepare('SELECT 1 FROM buildings WHERE id = ?').get(id)) throw new HttpError(400, 'Edificio inválido.');
+    return id;
+  }
+
   router.post('/records', (req, res) => {
     const body = req.body || {};
     const employeeId = parseId(body.employee_id);
     if (!employeeId) throw new HttpError(400, 'Elegí un empleado.');
     getEmployee(employeeId);
     const data = recordInput(body, employeeId, null);
+    const buildingId = buildingInput(body.building_id);
     const nowIso = new Date().toISOString();
     const id = db
       .prepare(
-        `INSERT INTO records (employee_id, entry_at, exit_at, manual, note, created_at, updated_at)
-         VALUES (?, ?, ?, 1, ?, ?, ?)`
+        `INSERT INTO records (employee_id, building_id, entry_at, exit_at, manual, note, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 1, ?, ?, ?)`
       )
-      .run(employeeId, data.entry, data.exit, data.note, nowIso, nowIso).lastInsertRowid;
+      .run(employeeId, buildingId, data.entry, data.exit, data.note, nowIso, nowIso).lastInsertRowid;
     res.status(201).json(rec.serializeRecord(rec.getRecord(db, id), opts));
   });
 
@@ -292,14 +393,12 @@ module.exports = function adminRoutes({ db, config }) {
     const id = parseId(req.params.id);
     const row = id && rec.getRecord(db, id);
     if (!row) throw new HttpError(404, 'Registro no encontrado.');
-    const data = recordInput(req.body || {}, row.employee_id, id);
-    db.prepare('UPDATE records SET entry_at = ?, exit_at = ?, note = ?, manual = 1, updated_at = ? WHERE id = ?').run(
-      data.entry,
-      data.exit,
-      data.note,
-      new Date().toISOString(),
-      id
-    );
+    const body = req.body || {};
+    const data = recordInput(body, row.employee_id, id);
+    const buildingId = body.building_id === undefined ? row.building_id : buildingInput(body.building_id);
+    db.prepare(
+      'UPDATE records SET building_id = ?, entry_at = ?, exit_at = ?, note = ?, manual = 1, updated_at = ? WHERE id = ?'
+    ).run(buildingId, data.entry, data.exit, data.note, new Date().toISOString(), id);
     res.json(rec.serializeRecord(rec.getRecord(db, id), opts));
   });
 

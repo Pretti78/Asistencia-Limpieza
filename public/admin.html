@@ -37,6 +37,7 @@
       <button class="tab" role="tab" data-tab="hoy" type="button">Hoy</button>
       <button class="tab" role="tab" data-tab="reportes" type="button">Reportes</button>
       <button class="tab" role="tab" data-tab="empleados" type="button">Empleados</button>
+      <button class="tab" role="tab" data-tab="edificios" type="button">Edificios</button>
       <button class="tab" role="tab" data-tab="cuenta" type="button">Cuenta</button>
     </nav>
 
@@ -63,7 +64,7 @@
           </div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Fecha</th><th>Empleado</th><th>Entrada</th><th></th></tr></thead>
+              <thead><tr><th>Fecha</th><th>Empleado</th><th>Edificio</th><th>Entrada</th><th></th></tr></thead>
               <tbody id="incomplete-body"></tbody>
             </table>
           </div>
@@ -76,8 +77,21 @@
           </div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Empleado</th><th>Estado</th><th>Entrada</th><th>Salida</th><th class="num">Horas</th><th>Registros del día</th></tr></thead>
+              <thead><tr><th>Empleado</th><th>Estado</th><th>Edificio</th><th>Entrada</th><th>Salida</th><th class="num">Horas</th><th>Registros del día</th></tr></thead>
               <tbody id="today-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel" id="buildings-today-box" hidden>
+          <div class="panel-head">
+            <h2>Edificios · hoy</h2>
+            <span class="muted small">Quién está trabajando en cada edificio</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Edificio</th><th>Trabajando ahora</th><th>Ya se retiraron</th><th class="num">Horas</th></tr></thead>
+              <tbody id="buildings-today-body"></tbody>
             </table>
           </div>
         </div>
@@ -91,6 +105,9 @@
             <label>Hasta <input type="date" name="to" required></label>
             <label>Empleado
               <select name="employee_id" id="report-employee"><option value="">Todos</option></select>
+            </label>
+            <label>Edificio
+              <select name="building_id" id="report-building"><option value="">Todos</option></select>
             </label>
             <button class="btn" type="submit">Ver reporte</button>
           </form>
@@ -131,6 +148,22 @@
 
           <div class="panel">
             <div class="panel-head">
+              <h2>Resumen por edificio</h2>
+              <div class="no-print">
+                <button class="btn btn-secondary btn-small" type="button" data-csv="edificios">⬇ Excel (CSV)</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Edificio</th><th class="num">Empleados</th><th class="num">Días</th><th class="num">Registros</th><th class="num">Horas</th><th class="num">Sin salida</th></tr></thead>
+                <tbody id="building-summary-body"></tbody>
+                <tfoot id="building-summary-foot"></tfoot>
+              </table>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
               <h2>Detalle de registros</h2>
               <div class="no-print quick">
                 <button class="btn btn-small" type="button" id="btn-add-record">+ Agregar registro</button>
@@ -140,7 +173,7 @@
             </div>
             <div class="table-wrap">
               <table>
-                <thead><tr><th>Fecha</th><th>Empleado</th><th>Entrada</th><th>Salida</th><th class="num">Horas</th><th>Estado</th><th>Ubicación</th><th>Nota</th><th></th></tr></thead>
+                <thead><tr><th>Fecha</th><th>Empleado</th><th>Edificio</th><th>Entrada</th><th>Salida</th><th class="num">Horas</th><th>Estado</th><th>Ubicación</th><th>Nota</th><th></th></tr></thead>
                 <tbody id="detail-body"></tbody>
               </table>
             </div>
@@ -170,6 +203,27 @@
         </div>
       </section>
 
+      <!-- ---------- EDIFICIOS ---------- -->
+      <section id="tab-edificios" class="tab-panel" hidden>
+        <div class="panel">
+          <h2>Agregar edificio</h2>
+          <form id="form-building" class="form-inline cols-2" autocomplete="off">
+            <label>Dirección o nombre <input name="name" required maxlength="100" placeholder="Ej.: 43 n° 470"></label>
+            <button class="btn" type="submit">Agregar</button>
+          </form>
+          <p class="muted small">Los empleados eligen el edificio al marcar la entrada. Si un edificio deja de atenderse, desactivalo: deja de aparecer en la pantalla de fichaje y se conserva su historial.</p>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>Edificios</h2></div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Edificio</th><th>Estado</th><th class="num">Registros</th><th></th></tr></thead>
+              <tbody id="buildings-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
       <!-- ---------- CUENTA ---------- -->
       <section id="tab-cuenta" class="tab-panel" hidden>
         <div class="panel login-box">
@@ -191,6 +245,7 @@
       <h2 id="dlg-record-title">Registro</h2>
       <label id="record-employee-wrap">Empleado <select name="employee_id" id="record-employee"></select></label>
       <p id="record-employee-name" class="muted"></p>
+      <label>Edificio <select name="building_id" id="record-building"></select></label>
       <label>Entrada <input type="datetime-local" name="entry" required></label>
       <label>Salida <input type="datetime-local" name="exit"></label>
       <label>Nota / motivo de la corrección <textarea name="note" rows="2" maxlength="500"></textarea></label>
@@ -209,6 +264,19 @@
       <label>DNI <input name="document" required maxlength="12" inputmode="numeric"></label>
       <label class="check"><input type="checkbox" name="active"> Activo (puede fichar)</label>
       <div id="employee-msg"></div>
+      <div class="dialog-actions">
+        <button class="btn btn-secondary" type="button" data-close>Cancelar</button>
+        <button class="btn" type="submit" value="save">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-building">
+    <form id="form-edit-building" method="dialog" autocomplete="off">
+      <h2>Editar edificio</h2>
+      <label>Dirección o nombre <input name="name" required maxlength="100"></label>
+      <label class="check"><input type="checkbox" name="active"> Activo (aparece en la pantalla de fichaje)</label>
+      <div id="building-msg"></div>
       <div class="dialog-actions">
         <button class="btn btn-secondary" type="button" data-close>Cancelar</button>
         <button class="btn" type="submit" value="save">Guardar</button>
