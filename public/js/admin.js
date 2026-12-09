@@ -203,6 +203,12 @@
     try {
       const data = await api('GET', '/api/admin/today');
       $('today-date').textContent = data.date_display;
+      const missing = data.missing_dni;
+      $('missing-dni').hidden = !missing.length;
+      $('missing-dni').innerHTML = missing.length
+        ? `<strong>Falta cargar el DNI de ${missing.length === 1 ? 'una persona' : `${missing.length} personas`}:</strong> ${missing.map(esc).join(', ')}.
+           Hasta que lo cargues no aparecen en la pantalla de fichaje. <a href="#empleados" data-goto="empleados">Ir a Empleados</a>`
+        : '';
       $('count-adentro').textContent = data.counts.adentro;
       $('count-salio').textContent = data.counts.salio;
       $('count-sin').textContent = data.counts.sin_registro;
@@ -238,6 +244,7 @@
           const left = b.left.map(esc).join(', ');
           return `<tr${working || left ? '' : ' class="idle"'}>
             <td>${esc(b.name)}</td>
+            <td class="small">${b.assigned.length ? b.assigned.map(esc).join(', ') : NONE}</td>
             <td>${working || NONE}</td>
             <td>${left || NONE}</td>
             <td class="num">${b.minutes ? esc(b.duration) : '—'}</td>
@@ -267,6 +274,12 @@
   }
 
   $('btn-refresh-today').addEventListener('click', loadToday);
+  $('missing-dni').addEventListener('click', (ev) => {
+    const link = ev.target.closest('[data-goto]');
+    if (!link) return;
+    ev.preventDefault();
+    selectTab(link.dataset.goto);
+  });
 
   // ---------- EMPLEADOS ----------
 
@@ -276,15 +289,35 @@
     return state.employees;
   }
 
+  /** Casillas para asignar edificios: los activos, y los inactivos que ya estén elegidos. */
+  function renderChecks(container, selectedIds = []) {
+    const list = (state.buildings || []).filter((b) => b.active || selectedIds.includes(b.id));
+    container.innerHTML = list.length
+      ? list
+          .map(
+            (b) => `<label class="check"><input type="checkbox" value="${b.id}"${selectedIds.includes(b.id) ? ' checked' : ''}>
+              ${esc(b.name)}${b.active ? '' : ' (inactivo)'}</label>`
+          )
+          .join('')
+      : '<span class="muted small">No hay edificios cargados.</span>';
+  }
+
+  function checkedIds(container) {
+    return [...container.querySelectorAll('input:checked')].map((i) => Number(i.value));
+  }
+
   async function loadEmployees() {
     try {
-      const list = await fetchEmployees();
+      const [list] = await Promise.all([fetchEmployees(), fetchBuildings()]);
+      const addChecks = $('form-employee').querySelector('[data-checks]');
+      renderChecks(addChecks, checkedIds(addChecks));
       $('employees-body').innerHTML = list.length
         ? list
             .map(
               (e) => `<tr>
                 <td>${esc(e.name)}</td>
-                <td>${esc(e.document)}</td>
+                <td>${e.document ? esc(e.document) : '<span class="badge badge-orange" title="Sin DNI no puede fichar">Falta DNI</span>'}</td>
+                <td class="small">${e.buildings.length ? e.buildings.map((b) => esc(b.name)).join(', ') : '<span class="muted">Sin asignar</span>'}</td>
                 <td>${e.active ? '<span class="badge badge-green">Activo</span>' : '<span class="badge badge-gray">Inactivo</span>'}</td>
                 <td class="num">${e.record_count}</td>
                 <td><div class="row-actions">
@@ -295,7 +328,7 @@
               </tr>`
             )
             .join('')
-        : '<tr><td colspan="5" class="empty">No hay empleados cargados.</td></tr>';
+        : '<tr><td colspan="6" class="empty">No hay empleados cargados.</td></tr>';
     } catch (err) {
       handleError(err);
     }
@@ -330,9 +363,15 @@
     ev.preventDefault();
     const f = ev.target;
     try {
-      const emp = await api('POST', '/api/admin/employees', { name: f.elements.name.value, document: f.document.value });
+      const checks = f.querySelector('[data-checks]');
+      const emp = await api('POST', '/api/admin/employees', {
+        name: f.elements.name.value,
+        document: f.document.value,
+        building_ids: checkedIds(checks),
+      });
       f.reset();
-      flash('ok', `${emp.name} agregado. Ya puede fichar con su nombre y apellido y su DNI (${emp.document}).`);
+      renderChecks(checks);
+      flash('ok', emp.document ? `${emp.name} agregado. Ya puede fichar eligiendo su nombre y con su DNI.` : `${emp.name} agregado. Cargale el DNI para que pueda fichar.`);
       loadEmployees();
       f.elements.name.focus();
     } catch (err) {
@@ -345,8 +384,9 @@
     editingEmployee = emp;
     const f = $('form-edit-employee');
     f.elements.name.value = emp.name;
-    f.document.value = emp.document;
+    f.document.value = emp.document || '';
     f.active.checked = emp.active;
+    renderChecks(f.querySelector('[data-checks]'), emp.buildings.map((b) => b.id));
     $('employee-msg').innerHTML = '';
     $('dlg-employee').showModal();
   }
@@ -354,7 +394,12 @@
   $('form-edit-employee').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const f = ev.target;
-    const body = { name: f.elements.name.value, document: f.document.value, active: f.active.checked };
+    const body = {
+      name: f.elements.name.value,
+      document: f.document.value,
+      active: f.active.checked,
+      building_ids: checkedIds(f.querySelector('[data-checks]')),
+    };
     try {
       await api('PATCH', `/api/admin/employees/${editingEmployee.id}`, body);
       $('dlg-employee').close();
@@ -381,6 +426,7 @@
             .map(
               (b) => `<tr>
                 <td>${esc(b.name)}</td>
+                <td class="small">${b.employees.length ? b.employees.map((e) => esc(e.name)).join(', ') : NONE}</td>
                 <td>${b.active ? '<span class="badge badge-green">Activo</span>' : '<span class="badge badge-gray">Inactivo</span>'}</td>
                 <td class="num">${b.record_count}</td>
                 <td><div class="row-actions">
@@ -391,7 +437,7 @@
               </tr>`
             )
             .join('')
-        : '<tr><td colspan="4" class="empty">No hay edificios cargados. Mientras no haya ninguno activo, la pantalla de fichaje no pide edificio.</td></tr>';
+        : '<tr><td colspan="5" class="empty">No hay edificios cargados. Mientras no haya ninguno activo, la pantalla de fichaje no pide edificio.</td></tr>';
     } catch (err) {
       handleError(err);
     }

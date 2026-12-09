@@ -51,6 +51,7 @@
 
       <!-- ---------- HOY ---------- -->
       <section id="tab-hoy" class="tab-panel" hidden>
+        <div id="missing-dni" class="msg msg-warn" hidden></div>
         <div class="stats">
           <div class="stat"><div class="value" id="count-adentro">–</div><div class="label">Trabajando ahora</div></div>
           <div class="stat"><div class="value" id="count-salio">–</div><div class="label">Ya se retiraron</div></div>
@@ -90,7 +91,7 @@
           </div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Edificio</th><th>Trabajando ahora</th><th>Ya se retiraron</th><th class="num">Horas</th></tr></thead>
+              <thead><tr><th>Edificio</th><th>Responsable</th><th>Trabajando ahora</th><th>Ya se retiraron</th><th class="num">Horas</th></tr></thead>
               <tbody id="buildings-today-body"></tbody>
             </table>
           </div>
@@ -185,18 +186,24 @@
       <section id="tab-empleados" class="tab-panel" hidden>
         <div class="panel">
           <h2>Agregar empleado</h2>
-          <form id="form-employee" class="form-inline" autocomplete="off">
-            <label>Nombre y apellido <input name="name" required maxlength="100"></label>
-            <label>DNI (solo números) <input name="document" required maxlength="12" inputmode="numeric"></label>
+          <form id="form-employee" autocomplete="off">
+            <div class="form-inline cols-2">
+              <label>Nombre y apellido <input name="name" required maxlength="100"></label>
+              <label>DNI (solo números) <input name="document" maxlength="12" inputmode="numeric"></label>
+            </div>
+            <fieldset class="building-checks">
+              <legend>Edificios asignados</legend>
+              <div class="checks" data-checks></div>
+            </fieldset>
             <button class="btn" type="submit">Agregar</button>
           </form>
-          <p class="muted small">Cada empleado ficha escribiendo su nombre y apellido y su DNI. Cargá el nombre tal como lo van a escribir (no importan mayúsculas ni acentos).</p>
+          <p class="muted small">Para fichar, cada persona elige su nombre de la lista y escribe su DNI: sin DNI cargado no aparece en la lista. Sus edificios asignados le aparecen primero al marcar la entrada; si cubre a otra persona, puede elegir cualquier otro.</p>
         </div>
         <div class="panel">
           <div class="panel-head"><h2>Empleados</h2></div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Nombre</th><th>DNI</th><th>Estado</th><th class="num">Registros</th><th></th></tr></thead>
+              <thead><tr><th>Nombre</th><th>DNI</th><th>Edificios asignados</th><th>Estado</th><th class="num">Registros</th><th></th></tr></thead>
               <tbody id="employees-body"></tbody>
             </table>
           </div>
@@ -211,13 +218,13 @@
             <label>Dirección o nombre <input name="name" required maxlength="100" placeholder="Ej.: 43 n° 470"></label>
             <button class="btn" type="submit">Agregar</button>
           </form>
-          <p class="muted small">Los empleados eligen el edificio al marcar la entrada. Si un edificio deja de atenderse, desactivalo: deja de aparecer en la pantalla de fichaje y se conserva su historial.</p>
+          <p class="muted small">Los empleados eligen el edificio al marcar la entrada. Si un edificio deja de atenderse, desactivalo: deja de aparecer en la pantalla de fichaje y se conserva su historial. El responsable de cada edificio se asigna desde la pestaña “Empleados”.</p>
         </div>
         <div class="panel">
           <div class="panel-head"><h2>Edificios</h2></div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Edificio</th><th>Estado</th><th class="num">Registros</th><th></th></tr></thead>
+              <thead><tr><th>Edificio</th><th>Responsable</th><th>Estado</th><th class="num">Registros</th><th></th></tr></thead>
               <tbody id="buildings-body"></tbody>
             </table>
           </div>
@@ -261,7 +268,11 @@
     <form id="form-edit-employee" method="dialog" autocomplete="off">
       <h2>Editar empleado</h2>
       <label>Nombre y apellido <input name="name" required maxlength="100"></label>
-      <label>DNI <input name="document" required maxlength="12" inputmode="numeric"></label>
+      <label>DNI <span class="hint">(sin DNI no puede fichar)</span> <input name="document" maxlength="12" inputmode="numeric"></label>
+      <fieldset class="building-checks">
+        <legend>Edificios asignados</legend>
+        <div class="checks" data-checks></div>
+      </fieldset>
       <label class="check"><input type="checkbox" name="active"> Activo (puede fichar)</label>
       <div id="employee-msg"></div>
       <div class="dialog-actions">

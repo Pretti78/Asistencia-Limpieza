@@ -122,6 +122,7 @@ label.check input { width: 1.15rem; height: 1.15rem; margin: 0; }
 .kiosk input { font-size: 1.3rem; padding: 0.75rem; text-align: center; }
 .kiosk #dni { letter-spacing: 3px; }
 .kiosk select { font-size: 1.2rem; padding: 0.75rem; text-align: center; text-align-last: center; }
+select:disabled { background: #f3f5f7; color: var(--muted); }
 
 .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-top: 1rem; }
 
@@ -226,6 +227,12 @@ td .row-actions { display: flex; gap: 0.35rem; justify-content: flex-end; }
 .form-inline.cols-2 { grid-template-columns: 1fr auto; }
 
 tr.idle td:first-child { color: var(--muted); }
+
+.building-checks { border: 1px solid var(--border); border-radius: 8px; padding: 0.6rem 0.9rem 0.75rem; margin: 0.9rem 0; }
+.building-checks legend { font-weight: 600; padding: 0 0.3rem; }
+.building-checks .checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 0.35rem 0.9rem; }
+#dlg-employee { width: min(600px, 94vw); }
+.building-checks label.check { margin: 0; color: var(--text); white-space: nowrap; }
 
 .login-box { max-width: 380px; margin: 10vh auto; }
 

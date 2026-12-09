@@ -3,7 +3,7 @@ const express = require('express');
 const { RateLimiter } = require('../auth');
 const rec = require('../records');
 const t = require('../time');
-const { activeBuildings } = require('../buildings');
+const { activeBuildings, assignments } = require('../buildings');
 const { HttpError, normalizeDni, nameMatches, parseId, parseLocation } = require('../validate');
 
 const WINDOW = 15 * 60 * 1000;
@@ -15,20 +15,25 @@ module.exports = function publicRoutes({ db, config }) {
   const perIp = new RateLimiter({ max: 30, windowMs: WINDOW });
   const opts = { tz: config.timezone, maxShiftHours: config.maxShiftHours };
 
-  // El empleado se identifica con su nombre y apellido + su DNI.
+  // El empleado elige su nombre de la lista (employee_id) y confirma con su DNI.
+  // También se acepta el nombre escrito, como en la versión anterior de la pantalla.
   function authenticate(req) {
+    const employeeId = parseId(req.body?.employee_id);
     const name = String(req.body?.name ?? '').trim();
     const dni = normalizeDni(req.body?.dni);
-    if (!name || !dni) {
-      throw new HttpError(400, 'Escribí tu nombre y apellido y tu DNI (solo números).');
+    if ((!employeeId && !name) || !dni) {
+      throw new HttpError(400, 'Elegí tu nombre y escribí tu DNI (solo números).');
     }
     const ipKey = req.ip;
-    const empKey = `${req.ip}|${dni}`;
+    const empKey = employeeId ? `${req.ip}|id:${employeeId}` : `${req.ip}|${dni}`;
     if (perIp.blocked(ipKey) || perEmployee.blocked(empKey)) {
       throw new HttpError(429, 'Demasiados intentos fallidos. Esperá 15 minutos o pedile ayuda al encargado.');
     }
-    const emp = db.prepare('SELECT * FROM employees WHERE document = ?').get(dni);
-    if (!emp || !nameMatches(name, emp.name)) {
+    const emp = employeeId
+      ? db.prepare('SELECT * FROM employees WHERE id = ?').get(employeeId)
+      : db.prepare('SELECT * FROM employees WHERE document = ?').get(dni);
+    const ok = emp && emp.document === dni && (employeeId || nameMatches(name, emp.name));
+    if (!ok) {
       perIp.fail(ipKey);
       perEmployee.fail(empKey);
       throw new HttpError(401, 'Nombre o DNI incorrectos. Revisá que estén bien escritos.');
@@ -63,6 +68,22 @@ module.exports = function publicRoutes({ db, config }) {
 
   router.get('/edificios', (req, res) => {
     res.json(activeBuildings(db));
+  });
+
+  // Personas que pueden fichar (activas y con DNI cargado), con sus edificios asignados.
+  router.get('/empleados', (req, res) => {
+    const { byEmployee } = assignments(db);
+    const employees = db
+      .prepare('SELECT id, name FROM employees WHERE active = 1 AND document IS NOT NULL')
+      .all()
+      .sort((a, b) => a.name.localeCompare(b.name, 'es'));
+    res.json(
+      employees.map((e) => ({
+        id: e.id,
+        name: e.name,
+        building_ids: (byEmployee.get(e.id) || []).filter((b) => b.active).map((b) => b.id),
+      }))
+    );
   });
 
   router.post('/fichar', (req, res) => {

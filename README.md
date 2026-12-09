@@ -2,7 +2,7 @@
 
 App web para registrar la **entrada y salida** del personal de limpieza y sacar **reportes de horas trabajadas**.
 
-- Los empleados fichan desde el celular o desde una tablet fija en el lugar, con su **nombre y apellido + DNI**.
+- Los empleados fichan desde el celular o desde una tablet fija en el lugar: **eligen su nombre** de la lista, el **edificio** y confirman con su **DNI**.
 - El encargado/a entra a un **panel de administración** para ver quién está trabajando, corregir registros y exportar reportes a Excel.
 
 No maneja turnos: cada persona ya tiene su fecha y horario asignados. La app solo registra cuándo entró y cuándo salió realmente.
@@ -14,9 +14,9 @@ No maneja turnos: cada persona ya tiene su fecha y horario asignados. La app sol
 ### Pantalla de fichaje (`/`)
 - Reloj grande con fecha y hora.
 - Botones **ENTRADA** y **SALIDA**, pensados para usar con el dedo.
-- Al marcar la **entrada**, cada empleado elige el **edificio** donde va a trabajar. La salida cierra esa entrada, así que no hace falta volver a elegirlo. Si no hay edificios activos, no se pide.
-- Opción "Recordar mi nombre en este dispositivo" para no tipearlo cada vez (el DNI nunca se guarda).
-- El nombre se reconoce aunque se escriba sin acentos, en mayúsculas o en otro orden ("perez maria"), y se puede omitir un segundo nombre.
+- Cada persona **elige su nombre** de una lista (solo aparecen las activas con DNI cargado) y confirma con su **DNI**.
+- Al marcar la **entrada** elige el **edificio**: arriba le aparecen **sus edificios asignados** y debajo el resto, por si cubre a otra persona. La salida cierra esa entrada, así que no hace falta volver a elegirlo. Si no hay edificios activos, no se pide.
+- Opción "Recordar mi nombre en este dispositivo" para no elegirlo cada vez (el DNI nunca se guarda).
 - Si el navegador lo permite, guarda la **ubicación GPS** del fichaje (opcional: si no hay permiso, igual se registra).
 - "Ver mis últimos registros": cada empleado puede consultar sus últimos 10 fichajes.
 - Validaciones para evitar errores:
@@ -26,15 +26,15 @@ No maneja turnos: cada persona ya tiene su fecha y horario asignados. La app sol
   - Bloqueo temporal tras 5 intentos fallidos con el mismo DNI.
 
 ### Panel de administración (`/admin`)
-- **Hoy**: quién está trabajando (y en qué edificio), quién ya se fue y quién no fichó, con las horas acumuladas en el día. Un cuadro **por edificio** muestra quién está ahora en cada uno y quién ya se retiró. Además lista los **registros sin salida** de los últimos 31 días para corregirlos con un clic.
+- **Hoy**: quién está trabajando (y en qué edificio), quién ya se fue y quién no fichó, con las horas acumuladas en el día. Un cuadro **por edificio** muestra su responsable, quién está ahora en cada uno y quién ya se retiró. Avisa si a alguien le falta cargar el DNI. Además lista los **registros sin salida** de los últimos 31 días para corregirlos con un clic.
 - **Reportes**: por rango de fechas (atajos: hoy, ayer, esta semana, semana pasada, este mes, mes pasado), por empleado y por edificio.
   - Resumen por empleado: días trabajados, registros, horas totales, promedio por día y registros sin salida.
   - Resumen por edificio: empleados, días, registros, horas y registros sin salida.
   - Detalle de cada registro, con edificio, ubicación (enlace a Google Maps) y nota.
   - **Exportar a Excel** (CSV con `;` y acentos correctos) e **imprimir**.
   - **Agregar, corregir o eliminar** registros a mano. Los registros tocados por un administrador quedan marcados como "Corregido" y pueden llevar una nota con el motivo.
-- **Empleados**: alta (nombre y apellido + DNI), edición, activar/desactivar. Un empleado con historial no se puede borrar, solo desactivar, para no perder los registros.
-- **Edificios**: alta, edición, activar/desactivar. Vienen cargados los edificios actuales. Uno desactivado deja de aparecer en la pantalla de fichaje; si tiene historial, no se puede borrar.
+- **Empleados**: alta (nombre y apellido, DNI y **edificios asignados**), edición, activar/desactivar. El DNI se puede cargar después, pero sin DNI la persona no puede fichar. Un empleado con historial no se puede borrar, solo desactivar, para no perder los registros. Viene cargado el personal actual con sus edificios (falta cargarles el DNI).
+- **Edificios**: alta, edición, activar/desactivar, y quién es el responsable de cada uno. Vienen cargados los edificios actuales. Uno desactivado deja de aparecer en la pantalla de fichaje; si tiene historial, no se puede borrar.
 - **Cuenta**: cambio de contraseña del administrador.
 
 ---
@@ -58,8 +58,8 @@ Abrí:
 El usuario del panel es **admin**, con la **contraseña inicial de la instalación** (en el código solo está su hash, en `src/auth.js`). Cambiala desde la pestaña "Cuenta".
 
 ### Primeros pasos
-1. Entrá a `/admin` y cargá a los empleados (nombre y apellido + DNI). Revisá en "Edificios" que estén todos los que atienden.
-2. Avisale a cada uno que ficha con su nombre y apellido y su DNI.
+1. Entrá a `/admin` → "Empleados": cargale el DNI a cada persona y revisá sus edificios asignados. Para sumar a alguien, cargá su nombre, DNI y edificios.
+2. Avisale a cada uno que ficha eligiendo su nombre y escribiendo su DNI.
 3. Abrí la pantalla de fichaje en la tablet del lugar o compartí el enlace para que la usen desde el celular.
 
 ---

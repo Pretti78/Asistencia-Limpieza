@@ -2,14 +2,15 @@
 (function () {
   const $ = (id) => document.getElementById(id);
   const form = $('form-fichar');
-  const nameInput = $('name');
+  const employeeSelect = $('employee');
   const dniInput = $('dni');
   const remember = $('remember');
   const buildingWrap = $('building-wrap');
   const buildingSelect = $('building');
   const result = $('result');
   const history = $('history');
-  const STORAGE_KEY = 'asistencia.nombre';
+  const STORAGE_KEY = 'asistencia.empleado';
+  const OLD_NAME_KEY = 'asistencia.nombre'; // la versión anterior guardaba el nombre escrito
   localStorage.removeItem('asistencia.documento'); // clave de una versión anterior
   let clearTimer = null;
   let busy = false;
@@ -43,37 +44,85 @@
     })
     .catch(() => {});
 
-  // ---------- Edificios ----------
-  // La lista se vuelve a pedir cada tanto: en una tablet fija la página queda abierta días.
-  async function loadBuildings() {
-    try {
-      const res = await fetch('/api/edificios');
-      if (!res.ok) throw new Error();
-      const list = await res.json();
-      const current = buildingSelect.value;
-      buildingSelect.replaceChildren(new Option('Elegí el edificio…', ''), ...list.map((b) => new Option(b.name, b.id)));
-      buildingSelect.value = list.some((b) => String(b.id) === current) ? current : '';
-      buildingWrap.hidden = !list.length; // sin edificios cargados no se pide
-    } catch (e) {
-      if (buildingSelect.options.length <= 1) {
-        buildingSelect.options[0].textContent = 'No se pudo cargar la lista. Recargá la página.';
-        buildingWrap.hidden = false;
+  // ---------- Personal y edificios ----------
+  let employees = [];
+  let buildings = [];
+
+  async function getJson(url) {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error();
+    return res.json();
+  }
+
+  function fillEmployees() {
+    const current = employeeSelect.value;
+    const first = new Option(employees.length ? 'Elegí tu nombre…' : 'Todavía no hay personal cargado', '');
+    employeeSelect.replaceChildren(first, ...employees.map((e) => new Option(e.name, e.id)));
+    employeeSelect.value = employees.some((e) => String(e.id) === current) ? current : '';
+  }
+
+  // Arriba, los edificios asignados a la persona; debajo, el resto (para reemplazos).
+  function fillBuildings() {
+    const emp = employees.find((e) => String(e.id) === employeeSelect.value);
+    const current = buildingSelect.value;
+    const option = (b) => new Option(b.name, b.id);
+    const group = (label, list) => {
+      const g = document.createElement('optgroup');
+      g.label = label;
+      g.append(...list.map(option));
+      return g;
+    };
+    buildingSelect.replaceChildren(new Option(emp ? 'Elegí el edificio…' : 'Primero elegí tu nombre', ''));
+    if (emp) {
+      const mine = buildings.filter((b) => emp.building_ids.includes(b.id));
+      const others = buildings.filter((b) => !emp.building_ids.includes(b.id));
+      if (mine.length) {
+        buildingSelect.append(group('Tus edificios', mine));
+        if (others.length) buildingSelect.append(group('Otros edificios (reemplazos)', others));
+      } else {
+        buildingSelect.append(...others.map(option));
       }
     }
+    buildingSelect.disabled = !emp;
+    buildingSelect.value = emp && buildings.some((b) => String(b.id) === current) ? current : '';
+    buildingWrap.hidden = !buildings.length; // sin edificios cargados no se pide
   }
-  loadBuildings();
-  setInterval(loadBuildings, 10 * 60 * 1000);
+
+  // Las listas se vuelven a pedir cada tanto: en una tablet fija la página queda abierta días.
+  async function loadLists() {
+    try {
+      [employees, buildings] = await Promise.all([getJson('/api/empleados'), getJson('/api/edificios')]);
+      fillEmployees();
+      fillBuildings();
+    } catch (e) {
+      if (!employees.length) employeeSelect.options[0].textContent = 'No se pudo cargar la lista. Recargá la página.';
+    }
+  }
+
+  employeeSelect.addEventListener('change', fillBuildings);
+  setInterval(loadLists, 10 * 60 * 1000);
 
   // ---------- Nombre recordado ----------
-  const saved = localStorage.getItem(STORAGE_KEY);
-  if (saved) {
-    nameInput.value = saved;
-    remember.checked = true;
-  }
+  loadLists().then(() => {
+    let saved = localStorage.getItem(STORAGE_KEY);
+    const oldName = localStorage.getItem(OLD_NAME_KEY);
+    if (employees.length && oldName) {
+      const match = employees.find((e) => e.name.toLowerCase() === oldName.trim().toLowerCase());
+      if (!saved && match) localStorage.setItem(STORAGE_KEY, (saved = String(match.id)));
+      localStorage.removeItem(OLD_NAME_KEY);
+    }
+    if (saved && employees.some((e) => String(e.id) === saved)) {
+      employeeSelect.value = saved;
+      remember.checked = true;
+      fillBuildings();
+      buildingSelect.focus();
+    } else {
+      employeeSelect.focus();
+    }
+  });
   remember.addEventListener('change', () => {
     if (!remember.checked) localStorage.removeItem(STORAGE_KEY);
   });
-  (saved ? dniInput : nameInput).focus();
 
   // ---------- Ubicación (opcional, no bloquea el fichaje) ----------
   function getLocation() {
@@ -112,20 +161,29 @@
     }
   }
 
-  function credentials() {
-    const name = nameInput.value.trim().replace(/\s+/g, ' ');
-    const dni = dniInput.value.replace(/[.\s-]/g, '');
-    if (name.split(' ').length < 2) {
-      show('err', 'Falta tu nombre', 'Escribí tu nombre y apellido.');
-      nameInput.focus();
+  /** Datos del formulario en el orden de la pantalla; el edificio solo se pide para la entrada. */
+  function collect(type) {
+    const body = { employee_id: Number(employeeSelect.value) };
+    if (!body.employee_id) {
+      show('err', 'Falta tu nombre', 'Elegí tu nombre de la lista.');
+      employeeSelect.focus();
       return null;
     }
-    if (!/^\d{6,10}$/.test(dni)) {
+    if (type === 'entrada' && !buildingWrap.hidden) {
+      if (!buildingSelect.value) {
+        show('err', 'Falta el edificio', 'Elegí el edificio en el que vas a trabajar.');
+        buildingSelect.focus();
+        return null;
+      }
+      body.building_id = Number(buildingSelect.value);
+    }
+    body.dni = dniInput.value.replace(/[.\s-]/g, '');
+    if (!/^\d{6,10}$/.test(body.dni)) {
       show('err', 'DNI inválido', 'Escribí tu DNI, solo los números.');
       dniInput.focus();
       return null;
     }
-    return { name, dni };
+    return body;
   }
 
   async function post(url, body) {
@@ -145,24 +203,15 @@
     const button = ev.submitter;
     const type = button && button.value;
     if (type !== 'entrada' && type !== 'salida') return;
-    const creds = credentials();
-    if (!creds) return;
-    const body = { ...creds, type };
-    if (type === 'entrada' && !buildingWrap.hidden) {
-      if (!buildingSelect.value) {
-        show('err', 'Falta el edificio', 'Elegí el edificio en el que vas a trabajar.');
-        buildingSelect.focus();
-        return;
-      }
-      body.building_id = Number(buildingSelect.value);
-    }
+    const body = collect(type);
+    if (!body) return;
 
     setBusy(true, { button, text: 'Registrando…' });
     history.hidden = true;
     try {
       const location = await getLocation();
-      const data = await post('/api/fichar', { ...body, location });
-      if (remember.checked) localStorage.setItem(STORAGE_KEY, creds.name);
+      const data = await post('/api/fichar', { ...body, type, location });
+      if (remember.checked) localStorage.setItem(STORAGE_KEY, String(body.employee_id));
       const r = data.record;
       if (type === 'entrada') {
         const where = r.building_name ? `En ${r.building_name}. ` : '';
@@ -173,11 +222,14 @@
       }
       dniInput.value = '';
       buildingSelect.value = '';
-      if (!remember.checked) nameInput.value = '';
+      if (!remember.checked) {
+        employeeSelect.value = '';
+        fillBuildings();
+      }
     } catch (err) {
       show('err', 'No se pudo registrar', err.message);
       dniInput.select();
-      loadBuildings(); // por si el edificio elegido se desactivó
+      loadLists(); // por si cambió algo en el panel (un edificio desactivado, por ejemplo)
     } finally {
       setBusy(false);
     }
@@ -185,11 +237,11 @@
 
   $('btn-history').addEventListener('click', async () => {
     if (busy) return;
-    const creds = credentials();
-    if (!creds) return;
+    const body = collect(null);
+    if (!body) return;
     setBusy(true);
     try {
-      const data = await post('/api/mis-registros', creds);
+      const data = await post('/api/mis-registros', body);
       $('history-title').textContent = `Últimos registros de ${data.employee}`;
       const list = $('history-list');
       list.replaceChildren();
