@@ -26,8 +26,8 @@ const INITIAL_BUILDINGS = [
   '13 n° 244',
 ];
 
-// Personal y edificios asignados a cada responsable. El DNI lo carga el encargado
-// desde el panel: hasta entonces la persona no puede fichar.
+// Personal y edificios asignados a cada responsable. El DNI es opcional y lo carga
+// el encargado desde el panel si lo quiere en los reportes.
 const INITIAL_STAFF = [
   ['Daniel Percada', ['529 n° 2151', '43 n° 470', '38 y 122', '56 n° 555']],
   ['Nicolás Cruz', ['49 n° 1571', '46 n° 1482', '55 n° 1209']],
@@ -118,8 +118,8 @@ const MIGRATIONS = [
     for (const name of INITIAL_BUILDINGS) insert.run(name, now);
   },
 
-  // 5) Edificios asignados a cada empleado, y el DNI pasa a ser opcional para poder
-  //    dar de alta al personal antes de tenerlo (sin DNI no se puede fichar).
+  // 5) Edificios asignados a cada empleado, y el DNI pasa a ser opcional: para fichar
+  //    alcanza con elegir el nombre de la lista.
   (db) => {
     // SQLite no permite quitar el NOT NULL de una columna: se reconstruye la tabla.
     db.exec(`

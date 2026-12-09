@@ -495,52 +495,53 @@ test('reportes y correcciones por edificio', async () => {
   assert.equal(clear.data.building_id, null);
 });
 
-test('el personal precargado tiene sus edificios y sin DNI no puede fichar', async () => {
+test('el personal precargado tiene sus edificios y ya aparece para fichar', async () => {
   const list = (await call('GET', '/api/admin/employees')).data;
   const dani = list.find((e) => e.name === 'Daniel Percada');
-  assert.equal(dani.document, null);
+  assert.equal(dani.document, null, 'el DNI es opcional');
   assert.deepEqual(dani.buildings.map((b) => b.name), ['38 y 122', '43 n° 470', '56 n° 555', '529 n° 2151']);
   assert.equal(list.find((e) => e.name === 'Romina Bellomo').buildings.length, 6);
   assert.deepEqual(list.find((e) => e.name === 'Milagros Salguero').buildings, []);
 
   const publicList = (await call('GET', '/api/empleados', null, { auth: false })).data;
-  assert.ok(!publicList.some((e) => e.name === 'Daniel Percada'), 'sin DNI no aparece para fichar');
-  assert.ok(publicList.some((e) => e.name === 'María Pérez'));
+  for (const [name] of INITIAL_STAFF) assert.ok(publicList.some((e) => e.name === name), `${name} aparece aunque no tenga DNI`);
+  const mine = publicList.find((e) => e.id === dani.id);
+  assert.deepEqual(mine.building_ids.sort(), dani.buildings.map((b) => b.id).sort());
   assert.deepEqual(Object.keys(publicList[0]).sort(), ['building_ids', 'id', 'name'], 'no expone el DNI');
-
-  const forged = await call('POST', '/api/fichar', { employee_id: dani.id, dni: '11222333', type: 'entrada', building_id: edificio.id }, { auth: false });
-  assert.equal(forged.status, 401);
-
-  const today = await call('GET', '/api/admin/today');
-  assert.deepEqual(today.data.missing_dni.sort(), INITIAL_STAFF.map(([name]) => name).sort());
 
   const b529 = (await call('GET', '/api/admin/buildings')).data.find((b) => b.name === '529 n° 2151');
   assert.deepEqual(b529.employees.map((e) => e.name), ['Daniel Percada'], 'el edificio muestra a su responsable');
 });
 
-test('fichar eligiendo el nombre de la lista', async () => {
+test('fichar eligiendo el nombre de la lista, sin DNI', async () => {
   const dani = (await call('GET', '/api/admin/employees')).data.find((e) => e.name === 'Daniel Percada');
-  const set = await call('PATCH', `/api/admin/employees/${dani.id}`, { document: '33.444.555' });
-  assert.equal(set.data.document, '33444555');
-
-  const publicList = (await call('GET', '/api/empleados', null, { auth: false })).data;
-  const mine = publicList.find((e) => e.id === dani.id);
-  assert.ok(mine, 'con DNI ya aparece en la lista');
-  assert.deepEqual(mine.building_ids.sort(), dani.buildings.map((b) => b.id).sort());
-
   const byId = (body) => call('POST', '/api/fichar', { employee_id: dani.id, ...body }, { auth: false });
-  const wrong = await byId({ dni: '11222333', type: 'entrada', building_id: buildingId('529 n° 2151') });
-  assert.equal(wrong.status, 401, 'el DNI tiene que ser el de la persona elegida');
-  const ok = await byId({ dni: '33444555', type: 'entrada', building_id: buildingId('529 n° 2151') });
+
+  const sinEdificio = await byId({ type: 'entrada' });
+  assert.equal(sinEdificio.status, 400, 'la entrada sigue pidiendo el edificio');
+  const ok = await byId({ type: 'entrada', building_id: buildingId('529 n° 2151') });
   assert.equal(ok.status, 200);
   assert.equal(ok.data.employee, 'Daniel Percada');
   assert.equal(ok.data.record.building_name, '529 n° 2151');
 
   backdateOpen(dani.id, 1);
-  const out = await byId({ dni: '33444555', type: 'salida' });
+  const out = await byId({ type: 'salida' });
   assert.equal(out.status, 200);
-  const history = await call('POST', '/api/mis-registros', { employee_id: dani.id, dni: '33444555' }, { auth: false });
+  const history = await call('POST', '/api/mis-registros', { employee_id: dani.id }, { auth: false });
   assert.equal(history.data.records[0].building_name, '529 n° 2151');
+
+  const missing = await call('POST', '/api/fichar', { type: 'entrada', building_id: edificio.id }, { auth: false });
+  assert.equal(missing.status, 400);
+  assert.match(missing.data.error, /Elegí tu nombre/);
+  const unknown = await call('POST', '/api/fichar', { employee_id: 99999, type: 'entrada', building_id: edificio.id }, { auth: false });
+  assert.equal(unknown.status, 400);
+
+  const off = await call('POST', '/api/admin/employees', { name: 'Beto Inactivo' });
+  await call('PATCH', `/api/admin/employees/${off.data.id}`, { active: false });
+  const publicList = (await call('GET', '/api/empleados', null, { auth: false })).data;
+  assert.ok(!publicList.some((e) => e.id === off.data.id), 'los inactivos no aparecen en la lista');
+  const blocked = await call('POST', '/api/fichar', { employee_id: off.data.id, type: 'entrada', building_id: edificio.id }, { auth: false });
+  assert.equal(blocked.status, 403, 'un empleado desactivado no puede fichar');
 });
 
 test('alta de empleados con edificios asignados y DNI opcional', async () => {

@@ -203,12 +203,6 @@
     try {
       const data = await api('GET', '/api/admin/today');
       $('today-date').textContent = data.date_display;
-      const missing = data.missing_dni;
-      $('missing-dni').hidden = !missing.length;
-      $('missing-dni').innerHTML = missing.length
-        ? `<strong>Falta cargar el DNI de ${missing.length === 1 ? 'una persona' : `${missing.length} personas`}:</strong> ${missing.map(esc).join(', ')}.
-           Hasta que lo cargues no aparecen en la pantalla de fichaje. <a href="#empleados" data-goto="empleados">Ir a Empleados</a>`
-        : '';
       $('count-adentro').textContent = data.counts.adentro;
       $('count-salio').textContent = data.counts.salio;
       $('count-sin').textContent = data.counts.sin_registro;
@@ -274,12 +268,6 @@
   }
 
   $('btn-refresh-today').addEventListener('click', loadToday);
-  $('missing-dni').addEventListener('click', (ev) => {
-    const link = ev.target.closest('[data-goto]');
-    if (!link) return;
-    ev.preventDefault();
-    selectTab(link.dataset.goto);
-  });
 
   // ---------- EMPLEADOS ----------
 
@@ -316,7 +304,7 @@
             .map(
               (e) => `<tr>
                 <td>${esc(e.name)}</td>
-                <td>${e.document ? esc(e.document) : '<span class="badge badge-orange" title="Sin DNI no puede fichar">Falta DNI</span>'}</td>
+                <td>${e.document ? esc(e.document) : NONE}</td>
                 <td class="small">${e.buildings.length ? e.buildings.map((b) => esc(b.name)).join(', ') : '<span class="muted">Sin asignar</span>'}</td>
                 <td>${e.active ? '<span class="badge badge-green">Activo</span>' : '<span class="badge badge-gray">Inactivo</span>'}</td>
                 <td class="num">${e.record_count}</td>
@@ -371,7 +359,7 @@
       });
       f.reset();
       renderChecks(checks);
-      flash('ok', emp.document ? `${emp.name} agregado. Ya puede fichar eligiendo su nombre y con su DNI.` : `${emp.name} agregado. Cargale el DNI para que pueda fichar.`);
+      flash('ok', `${emp.name} agregado. Ya puede fichar eligiendo su nombre en la pantalla de fichaje.`);
       loadEmployees();
       f.elements.name.focus();
     } catch (err) {

@@ -15,25 +15,29 @@ module.exports = function publicRoutes({ db, config }) {
   const perIp = new RateLimiter({ max: 30, windowMs: WINDOW });
   const opts = { tz: config.timezone, maxShiftHours: config.maxShiftHours };
 
-  // El empleado elige su nombre de la lista (employee_id) y confirma con su DNI.
-  // También se acepta el nombre escrito, como en la versión anterior de la pantalla.
+  // El empleado elige su nombre de la lista (employee_id): no se pide DNI.
   function authenticate(req) {
     const employeeId = parseId(req.body?.employee_id);
+    if (!employeeId) return authenticateByNameAndDni(req);
+    const emp = db.prepare('SELECT * FROM employees WHERE id = ?').get(employeeId);
+    if (!emp) throw new HttpError(400, 'No encontramos tu nombre. Recargá la página y elegilo de nuevo.');
+    if (!emp.active) throw new HttpError(403, 'Tu usuario está desactivado. Consultá con el encargado.');
+    return emp;
+  }
+
+  // Pantallas de versiones anteriores (por ejemplo, una tablet que no se recargó):
+  // mandan el nombre escrito + DNI. Se siguen aceptando, con límite de intentos.
+  function authenticateByNameAndDni(req) {
     const name = String(req.body?.name ?? '').trim();
     const dni = normalizeDni(req.body?.dni);
-    if ((!employeeId && !name) || !dni) {
-      throw new HttpError(400, 'Elegí tu nombre y escribí tu DNI (solo números).');
-    }
+    if (!name || !dni) throw new HttpError(400, 'Elegí tu nombre de la lista.');
     const ipKey = req.ip;
-    const empKey = employeeId ? `${req.ip}|id:${employeeId}` : `${req.ip}|${dni}`;
+    const empKey = `${req.ip}|${dni}`;
     if (perIp.blocked(ipKey) || perEmployee.blocked(empKey)) {
       throw new HttpError(429, 'Demasiados intentos fallidos. Esperá 15 minutos o pedile ayuda al encargado.');
     }
-    const emp = employeeId
-      ? db.prepare('SELECT * FROM employees WHERE id = ?').get(employeeId)
-      : db.prepare('SELECT * FROM employees WHERE document = ?').get(dni);
-    const ok = emp && emp.document === dni && (employeeId || nameMatches(name, emp.name));
-    if (!ok) {
+    const emp = db.prepare('SELECT * FROM employees WHERE document = ?').get(dni);
+    if (!emp || !nameMatches(name, emp.name)) {
       perIp.fail(ipKey);
       perEmployee.fail(empKey);
       throw new HttpError(401, 'Nombre o DNI incorrectos. Revisá que estén bien escritos.');
@@ -70,11 +74,11 @@ module.exports = function publicRoutes({ db, config }) {
     res.json(activeBuildings(db));
   });
 
-  // Personas que pueden fichar (activas y con DNI cargado), con sus edificios asignados.
+  // Personas que pueden fichar (las activas), con sus edificios asignados.
   router.get('/empleados', (req, res) => {
     const { byEmployee } = assignments(db);
     const employees = db
-      .prepare('SELECT id, name FROM employees WHERE active = 1 AND document IS NOT NULL')
+      .prepare('SELECT id, name FROM employees WHERE active = 1')
       .all()
       .sort((a, b) => a.name.localeCompare(b.name, 'es'));
     res.json(

@@ -3,7 +3,6 @@
   const $ = (id) => document.getElementById(id);
   const form = $('form-fichar');
   const employeeSelect = $('employee');
-  const dniInput = $('dni');
   const remember = $('remember');
   const buildingWrap = $('building-wrap');
   const buildingSelect = $('building');
@@ -177,12 +176,6 @@
       }
       body.building_id = Number(buildingSelect.value);
     }
-    body.dni = dniInput.value.replace(/[.\s-]/g, '');
-    if (!/^\d{6,10}$/.test(body.dni)) {
-      show('err', 'DNI inválido', 'Escribí tu DNI, solo los números.');
-      dniInput.focus();
-      return null;
-    }
     return body;
   }
 
@@ -220,7 +213,6 @@
         const where = r.building_name ? ` en ${r.building_name}` : '';
         show('ok', `✔ Salida registrada · ${r.exit_time}`, `Trabajaste ${r.duration} h${where}. ¡Hasta luego, ${data.employee}!`);
       }
-      dniInput.value = '';
       buildingSelect.value = '';
       if (!remember.checked) {
         employeeSelect.value = '';
@@ -228,7 +220,6 @@
       }
     } catch (err) {
       show('err', 'No se pudo registrar', err.message);
-      dniInput.select();
       loadLists(); // por si cambió algo en el panel (un edificio desactivado, por ejemplo)
     } finally {
       setBusy(false);
@@ -268,7 +259,6 @@
       }
       history.hidden = false;
       result.hidden = true;
-      dniInput.value = '';
     } catch (err) {
       show('err', 'No se pudo consultar', err.message);
     } finally {

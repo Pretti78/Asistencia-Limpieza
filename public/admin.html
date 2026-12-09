@@ -51,7 +51,6 @@
 
       <!-- ---------- HOY ---------- -->
       <section id="tab-hoy" class="tab-panel" hidden>
-        <div id="missing-dni" class="msg msg-warn" hidden></div>
         <div class="stats">
           <div class="stat"><div class="value" id="count-adentro">–</div><div class="label">Trabajando ahora</div></div>
           <div class="stat"><div class="value" id="count-salio">–</div><div class="label">Ya se retiraron</div></div>
@@ -189,7 +188,7 @@
           <form id="form-employee" autocomplete="off">
             <div class="form-inline cols-2">
               <label>Nombre y apellido <input name="name" required maxlength="100"></label>
-              <label>DNI (solo números) <input name="document" maxlength="12" inputmode="numeric"></label>
+              <label>DNI <span class="hint">(opcional)</span> <input name="document" maxlength="12" inputmode="numeric"></label>
             </div>
             <fieldset class="building-checks">
               <legend>Edificios asignados</legend>
@@ -197,7 +196,7 @@
             </fieldset>
             <button class="btn" type="submit">Agregar</button>
           </form>
-          <p class="muted small">Para fichar, cada persona elige su nombre de la lista y escribe su DNI: sin DNI cargado no aparece en la lista. Sus edificios asignados le aparecen primero al marcar la entrada; si cubre a otra persona, puede elegir cualquier otro.</p>
+          <p class="muted small">Para fichar, cada persona elige su nombre de la lista y el edificio. Sus edificios asignados le aparecen primero; si cubre a otra persona, puede elegir cualquier otro. El DNI es opcional: solo sale en los reportes.</p>
         </div>
         <div class="panel">
           <div class="panel-head"><h2>Empleados</h2></div>
@@ -268,7 +267,7 @@
     <form id="form-edit-employee" method="dialog" autocomplete="off">
       <h2>Editar empleado</h2>
       <label>Nombre y apellido <input name="name" required maxlength="100"></label>
-      <label>DNI <span class="hint">(sin DNI no puede fichar)</span> <input name="document" maxlength="12" inputmode="numeric"></label>
+      <label>DNI <span class="hint">(opcional)</span> <input name="document" maxlength="12" inputmode="numeric"></label>
       <fieldset class="building-checks">
         <legend>Edificios asignados</legend>
         <div class="checks" data-checks></div>

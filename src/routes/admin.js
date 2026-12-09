@@ -84,7 +84,7 @@ module.exports = function adminRoutes({ db, config }) {
     return {
       id: e.id,
       name: e.name,
-      document: e.document, // null mientras no se cargue: sin DNI no puede fichar
+      document: e.document, // opcional: es un dato de la ficha, no se usa para fichar
       active: !!e.active,
       record_count: e.record_count ?? undefined,
       buildings: byEmployee.get(e.id) || [],
@@ -115,7 +115,7 @@ module.exports = function adminRoutes({ db, config }) {
 
   const DNI_ERROR = 'DNI inválido: escribí solo los números (entre 6 y 10).';
 
-  // El DNI es opcional: se puede dar de alta a alguien y cargarlo después.
+  // El DNI es opcional: es un dato de la ficha (sale en los reportes), no se usa para fichar.
   function documentInput(value) {
     if (value == null || String(value).trim() === '') return null;
     const dni = normalizeDni(value);
@@ -336,8 +336,6 @@ module.exports = function adminRoutes({ db, config }) {
       employees: list,
       buildings,
       incomplete,
-      // Personal activo que todavía no puede fichar porque le falta el DNI.
-      missing_dni: employees.filter((e) => !e.document).map((e) => e.name),
     });
   });
 
