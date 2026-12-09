@@ -5,6 +5,8 @@
   const nameInput = $('name');
   const dniInput = $('dni');
   const remember = $('remember');
+  const buildingWrap = $('building-wrap');
+  const buildingSelect = $('building');
   const result = $('result');
   const history = $('history');
   const STORAGE_KEY = 'asistencia.nombre';
@@ -40,6 +42,27 @@
       }
     })
     .catch(() => {});
+
+  // ---------- Edificios ----------
+  // La lista se vuelve a pedir cada tanto: en una tablet fija la página queda abierta días.
+  async function loadBuildings() {
+    try {
+      const res = await fetch('/api/edificios');
+      if (!res.ok) throw new Error();
+      const list = await res.json();
+      const current = buildingSelect.value;
+      buildingSelect.replaceChildren(new Option('Elegí el edificio…', ''), ...list.map((b) => new Option(b.name, b.id)));
+      buildingSelect.value = list.some((b) => String(b.id) === current) ? current : '';
+      buildingWrap.hidden = !list.length; // sin edificios cargados no se pide
+    } catch (e) {
+      if (buildingSelect.options.length <= 1) {
+        buildingSelect.options[0].textContent = 'No se pudo cargar la lista. Recargá la página.';
+        buildingWrap.hidden = false;
+      }
+    }
+  }
+  loadBuildings();
+  setInterval(loadBuildings, 10 * 60 * 1000);
 
   // ---------- Nombre recordado ----------
   const saved = localStorage.getItem(STORAGE_KEY);
@@ -124,24 +147,37 @@
     if (type !== 'entrada' && type !== 'salida') return;
     const creds = credentials();
     if (!creds) return;
+    const body = { ...creds, type };
+    if (type === 'entrada' && !buildingWrap.hidden) {
+      if (!buildingSelect.value) {
+        show('err', 'Falta el edificio', 'Elegí el edificio en el que vas a trabajar.');
+        buildingSelect.focus();
+        return;
+      }
+      body.building_id = Number(buildingSelect.value);
+    }
 
     setBusy(true, { button, text: 'Registrando…' });
     history.hidden = true;
     try {
       const location = await getLocation();
-      const data = await post('/api/fichar', { ...creds, type, location });
+      const data = await post('/api/fichar', { ...body, location });
       if (remember.checked) localStorage.setItem(STORAGE_KEY, creds.name);
       const r = data.record;
       if (type === 'entrada') {
-        show('ok', `✔ Entrada registrada · ${r.entry_time}`, `¡Buen trabajo, ${data.employee}!`);
+        const where = r.building_name ? `En ${r.building_name}. ` : '';
+        show('ok', `✔ Entrada registrada · ${r.entry_time}`, `${where}¡Buen trabajo, ${data.employee}!`);
       } else {
-        show('ok', `✔ Salida registrada · ${r.exit_time}`, `Trabajaste ${r.duration} h. ¡Hasta luego, ${data.employee}!`);
+        const where = r.building_name ? ` en ${r.building_name}` : '';
+        show('ok', `✔ Salida registrada · ${r.exit_time}`, `Trabajaste ${r.duration} h${where}. ¡Hasta luego, ${data.employee}!`);
       }
       dniInput.value = '';
+      buildingSelect.value = '';
       if (!remember.checked) nameInput.value = '';
     } catch (err) {
       show('err', 'No se pudo registrar', err.message);
       dniInput.select();
+      loadBuildings(); // por si el edificio elegido se desactivó
     } finally {
       setBusy(false);
     }
@@ -167,6 +203,12 @@
         const left = document.createElement('span');
         const right = document.createElement('span');
         left.textContent = `${r.date_display}  ${r.entry_time} → ${r.exit_time || '…'}`;
+        if (r.building_name) {
+          const where = document.createElement('small');
+          where.className = 'where';
+          where.textContent = r.building_name;
+          left.append(where);
+        }
         right.textContent =
           r.status === 'completo' ? `${r.duration} h` : r.status === 'abierto' ? 'En curso' : 'Sin salida';
         li.append(left, right);

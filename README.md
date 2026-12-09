@@ -14,6 +14,7 @@ No maneja turnos: cada persona ya tiene su fecha y horario asignados. La app sol
 ### Pantalla de fichaje (`/`)
 - Reloj grande con fecha y hora.
 - Botones **ENTRADA** y **SALIDA**, pensados para usar con el dedo.
+- Al marcar la **entrada**, cada empleado elige el **edificio** donde va a trabajar. La salida cierra esa entrada, así que no hace falta volver a elegirlo. Si no hay edificios activos, no se pide.
 - Opción "Recordar mi nombre en este dispositivo" para no tipearlo cada vez (el DNI nunca se guarda).
 - El nombre se reconoce aunque se escriba sin acentos, en mayúsculas o en otro orden ("perez maria"), y se puede omitir un segundo nombre.
 - Si el navegador lo permite, guarda la **ubicación GPS** del fichaje (opcional: si no hay permiso, igual se registra).
@@ -25,13 +26,15 @@ No maneja turnos: cada persona ya tiene su fecha y horario asignados. La app sol
   - Bloqueo temporal tras 5 intentos fallidos con el mismo DNI.
 
 ### Panel de administración (`/admin`)
-- **Hoy**: quién está trabajando, quién ya se fue y quién no fichó, con las horas acumuladas en el día. Además lista los **registros sin salida** de los últimos 31 días para corregirlos con un clic.
-- **Reportes**: por rango de fechas (atajos: hoy, ayer, esta semana, semana pasada, este mes, mes pasado) y por empleado.
+- **Hoy**: quién está trabajando (y en qué edificio), quién ya se fue y quién no fichó, con las horas acumuladas en el día. Un cuadro **por edificio** muestra quién está ahora en cada uno y quién ya se retiró. Además lista los **registros sin salida** de los últimos 31 días para corregirlos con un clic.
+- **Reportes**: por rango de fechas (atajos: hoy, ayer, esta semana, semana pasada, este mes, mes pasado), por empleado y por edificio.
   - Resumen por empleado: días trabajados, registros, horas totales, promedio por día y registros sin salida.
-  - Detalle de cada registro, con ubicación (enlace a Google Maps) y nota.
+  - Resumen por edificio: empleados, días, registros, horas y registros sin salida.
+  - Detalle de cada registro, con edificio, ubicación (enlace a Google Maps) y nota.
   - **Exportar a Excel** (CSV con `;` y acentos correctos) e **imprimir**.
   - **Agregar, corregir o eliminar** registros a mano. Los registros tocados por un administrador quedan marcados como "Corregido" y pueden llevar una nota con el motivo.
 - **Empleados**: alta (nombre y apellido + DNI), edición, activar/desactivar. Un empleado con historial no se puede borrar, solo desactivar, para no perder los registros.
+- **Edificios**: alta, edición, activar/desactivar. Vienen cargados los edificios actuales. Uno desactivado deja de aparecer en la pantalla de fichaje; si tiene historial, no se puede borrar.
 - **Cuenta**: cambio de contraseña del administrador.
 
 ---
@@ -55,7 +58,7 @@ Abrí:
 El usuario del panel es **admin**, con la **contraseña inicial de la instalación** (en el código solo está su hash, en `src/auth.js`). Cambiala desde la pestaña "Cuenta".
 
 ### Primeros pasos
-1. Entrá a `/admin` y cargá a los empleados (nombre y apellido + DNI).
+1. Entrá a `/admin` y cargá a los empleados (nombre y apellido + DNI). Revisá en "Edificios" que estén todos los que atienden.
 2. Avisale a cada uno que ficha con su nombre y apellido y su DNI.
 3. Abrí la pantalla de fichaje en la tablet del lugar o compartí el enlace para que la usen desde el celular.
 
@@ -141,6 +144,7 @@ src/
   auth.js          hashes, sesiones, límite de intentos
   time.js          zona horaria y formatos
   records.js       estados, reportes y CSV
+  buildings.js     edificios (orden y lista para fichar)
   validate.js      validaciones
   routes/public.js API de fichaje
   routes/admin.js  API del panel

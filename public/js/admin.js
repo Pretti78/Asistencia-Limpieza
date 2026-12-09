@@ -1,7 +1,7 @@
 'use strict';
 (function () {
   const $ = (id) => document.getElementById(id);
-  const state = { tz: undefined, employees: [], filters: null, report: null, tab: 'hoy', todayTimer: null };
+  const state = { tz: undefined, employees: [], buildings: null, filters: null, report: null, tab: 'hoy', todayTimer: null };
 
   // ---------- Utilidades ----------
 
@@ -63,6 +63,21 @@
   function displayDate(dateStr) {
     const [y, m, d] = dateStr.split('-');
     return `${d}/${m}/${y}`;
+  }
+
+  const NONE = '<span class="muted">—</span>';
+
+  /** <option> para empleados o edificios; los inactivos se marcan. */
+  function options(list, firstLabel) {
+    const first = firstLabel == null ? '' : `<option value="">${esc(firstLabel)}</option>`;
+    return first + list.map((x) => `<option value="${x.id}">${esc(x.name)}${x.active ? '' : ' (inactivo)'}</option>`).join('');
+  }
+
+  /** Recarga un filtro "Todos / ..." conservando lo elegido si sigue existiendo. */
+  function fillFilter(select, list) {
+    const current = select.value;
+    select.innerHTML = options(list, 'Todos');
+    select.value = list.some((x) => String(x.id) === current) ? current : '';
   }
 
   const STATUS = {
@@ -157,7 +172,7 @@
 
   // ---------- Pestañas ----------
 
-  const TABS = ['hoy', 'reportes', 'empleados', 'cuenta'];
+  const TABS = ['hoy', 'reportes', 'empleados', 'edificios', 'cuenta'];
 
   function selectTab(name) {
     if (!TABS.includes(name)) name = 'hoy';
@@ -173,6 +188,8 @@
       initReports();
     } else if (name === 'empleados') {
       loadEmployees();
+    } else if (name === 'edificios') {
+      loadBuildings();
     }
   }
 
@@ -193,10 +210,18 @@
       $('today-body').innerHTML = data.employees.length
         ? data.employees
             .map((e) => {
-              const recs = e.records.map((r) => `${esc(r.entry_time)}–${r.exit_time ? esc(r.exit_time) : '…'}`).join(', ');
+              // Si hoy pasó por más de un edificio, se aclara en cada registro.
+              const several = new Set(e.records.map((r) => r.building_id)).size > 1;
+              const recs = e.records
+                .map((r) => {
+                  const where = several && r.building_name ? ` (${esc(r.building_name)})` : '';
+                  return `${esc(r.entry_time)}–${r.exit_time ? esc(r.exit_time) : '…'}${where}`;
+                })
+                .join(', ');
               return `<tr>
                 <td>${esc(e.name)}</td>
                 <td>${TODAY_STATUS[e.status]}</td>
+                <td>${e.building ? esc(e.building) : NONE}</td>
                 <td>${esc(e.first_entry || '—')}</td>
                 <td>${esc(e.last_exit || '—')}</td>
                 <td class="num">${e.minutes ? esc(e.duration) : '—'}</td>
@@ -204,7 +229,21 @@
               </tr>`;
             })
             .join('')
-        : '<tr><td colspan="6" class="empty">Todavía no cargaste empleados. Andá a la pestaña “Empleados”.</td></tr>';
+        : '<tr><td colspan="7" class="empty">Todavía no cargaste empleados. Andá a la pestaña “Empleados”.</td></tr>';
+
+      $('buildings-today-box').hidden = !data.buildings.length;
+      $('buildings-today-body').innerHTML = data.buildings
+        .map((b) => {
+          const working = b.working.map((w) => `${esc(w.name)} <span class="muted small">desde ${esc(w.since)}</span>`).join('<br>');
+          const left = b.left.map(esc).join(', ');
+          return `<tr${working || left ? '' : ' class="idle"'}>
+            <td>${esc(b.name)}</td>
+            <td>${working || NONE}</td>
+            <td>${left || NONE}</td>
+            <td class="num">${b.minutes ? esc(b.duration) : '—'}</td>
+          </tr>`;
+        })
+        .join('');
 
       $('incomplete-box').hidden = !data.incomplete.length;
       $('incomplete-body').innerHTML = data.incomplete
@@ -212,6 +251,7 @@
           (r) => `<tr>
             <td>${esc(r.date_display)}</td>
             <td>${esc(r.employee_name)}</td>
+            <td>${r.building_name ? esc(r.building_name) : NONE}</td>
             <td>${esc(r.entry_time)}</td>
             <td><div class="row-actions"><button class="btn btn-small" type="button" data-fix="${r.id}">Cargar salida</button></div></td>
           </tr>`
@@ -232,12 +272,7 @@
 
   async function fetchEmployees() {
     state.employees = await api('GET', '/api/admin/employees');
-    const select = $('report-employee');
-    const current = select.value;
-    select.innerHTML =
-      '<option value="">Todos</option>' +
-      state.employees.map((e) => `<option value="${e.id}">${esc(e.name)}${e.active ? '' : ' (inactivo)'}</option>`).join('');
-    select.value = state.employees.some((e) => String(e.id) === current) ? current : '';
+    fillFilter($('report-employee'), state.employees);
     return state.employees;
   }
 
@@ -330,6 +365,100 @@
     }
   });
 
+  // ---------- EDIFICIOS ----------
+
+  async function fetchBuildings() {
+    state.buildings = await api('GET', '/api/admin/buildings');
+    fillFilter($('report-building'), state.buildings);
+    return state.buildings;
+  }
+
+  async function loadBuildings() {
+    try {
+      const list = await fetchBuildings();
+      $('buildings-body').innerHTML = list.length
+        ? list
+            .map(
+              (b) => `<tr>
+                <td>${esc(b.name)}</td>
+                <td>${b.active ? '<span class="badge badge-green">Activo</span>' : '<span class="badge badge-gray">Inactivo</span>'}</td>
+                <td class="num">${b.record_count}</td>
+                <td><div class="row-actions">
+                  <button class="btn btn-secondary btn-small" type="button" data-edit="${b.id}">Editar</button>
+                  <button class="btn btn-secondary btn-small" type="button" data-toggle="${b.id}">${b.active ? 'Desactivar' : 'Activar'}</button>
+                  ${b.record_count === 0 ? `<button class="btn btn-danger btn-small" type="button" data-delete="${b.id}">Eliminar</button>` : ''}
+                </div></td>
+              </tr>`
+            )
+            .join('')
+        : '<tr><td colspan="4" class="empty">No hay edificios cargados. Mientras no haya ninguno activo, la pantalla de fichaje no pide edificio.</td></tr>';
+    } catch (err) {
+      handleError(err);
+    }
+  }
+
+  $('buildings-body').addEventListener('click', async (ev) => {
+    const btn = ev.target.closest('button');
+    if (!btn) return;
+    const id = Number(btn.dataset.edit || btn.dataset.toggle || btn.dataset.delete);
+    const building = state.buildings?.find((b) => b.id === id);
+    if (!building) return;
+    try {
+      if (btn.dataset.edit) {
+        openBuildingDialog(building);
+      } else if (btn.dataset.toggle) {
+        if (building.active && !(await confirmDialog(`¿Desactivar el edificio ${building.name}? Deja de aparecer en la pantalla de fichaje. Su historial se conserva.`, 'Desactivar'))) return;
+        await api('PATCH', `/api/admin/buildings/${id}`, { active: !building.active });
+        flash('ok', `${building.name} ${building.active ? 'desactivado' : 'activado'}.`);
+        loadBuildings();
+      } else if (btn.dataset.delete) {
+        if (!(await confirmDialog(`¿Eliminar el edificio ${building.name}? Esta acción no se puede deshacer.`, 'Eliminar'))) return;
+        await api('DELETE', `/api/admin/buildings/${id}`);
+        flash('ok', `${building.name} eliminado.`);
+        loadBuildings();
+      }
+    } catch (err) {
+      handleError(err);
+    }
+  });
+
+  $('form-building').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const f = ev.target;
+    try {
+      const building = await api('POST', '/api/admin/buildings', { name: f.elements.name.value });
+      f.reset();
+      flash('ok', `${building.name} agregado. Ya aparece en la pantalla de fichaje.`);
+      loadBuildings();
+      f.elements.name.focus();
+    } catch (err) {
+      handleError(err);
+    }
+  });
+
+  let editingBuilding = null;
+  function openBuildingDialog(building) {
+    editingBuilding = building;
+    const f = $('form-edit-building');
+    f.elements.name.value = building.name;
+    f.active.checked = building.active;
+    $('building-msg').innerHTML = '';
+    $('dlg-building').showModal();
+  }
+
+  $('form-edit-building').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const f = ev.target;
+    try {
+      await api('PATCH', `/api/admin/buildings/${editingBuilding.id}`, { name: f.elements.name.value, active: f.active.checked });
+      $('dlg-building').close();
+      flash('ok', 'Edificio actualizado.');
+      loadBuildings();
+    } catch (err) {
+      handleError(err, $('building-msg'));
+    }
+  });
+
   // ---------- REPORTES ----------
 
   function rangeFor(name) {
@@ -360,7 +489,7 @@
     const f = $('form-report');
     if (!f.from.value) [f.from.value, f.to.value] = rangeFor('month');
     try {
-      await fetchEmployees();
+      await Promise.all([fetchEmployees(), fetchBuildings()]);
     } catch (err) {
       return handleError(err);
     }
@@ -382,12 +511,13 @@
 
   function currentFilters() {
     const f = $('form-report');
-    return { from: f.from.value, to: f.to.value, employee_id: f.employee_id.value };
+    return { from: f.from.value, to: f.to.value, employee_id: f.employee_id.value, building_id: f.building_id.value };
   }
 
   function queryString(filters, extra = {}) {
     const params = new URLSearchParams({ from: filters.from, to: filters.to, ...extra });
     if (filters.employee_id) params.set('employee_id', filters.employee_id);
+    if (filters.building_id) params.set('building_id', filters.building_id);
     return params.toString();
   }
 
@@ -406,8 +536,9 @@
   function renderReport(r) {
     $('report-out').hidden = false;
     const emp = state.filters.employee_id && state.employees.find((e) => String(e.id) === state.filters.employee_id);
+    const building = state.filters.building_id && state.buildings?.find((b) => String(b.id) === state.filters.building_id);
     const range = r.from === r.to ? displayDate(r.from) : `${displayDate(r.from)} al ${displayDate(r.to)}`;
-    $('report-title').textContent = `Reporte ${range}${emp ? ` · ${emp.name}` : ''}`;
+    $('report-title').textContent = `Reporte ${range}${emp ? ` · ${emp.name}` : ''}${building ? ` · ${building.name}` : ''}`;
     $('tot-hours').textContent = r.totals.hours;
     $('tot-records').textContent = r.totals.records;
     $('tot-employees').textContent = r.totals.employees;
@@ -432,12 +563,31 @@
       ? `<tr><td colspan="3">Total</td><td class="num">${r.totals.records}</td><td class="num">${esc(r.totals.hours)}</td><td></td><td class="num">${r.totals.incomplete}</td></tr>`
       : '';
 
+    $('building-summary-body').innerHTML = r.by_building.length
+      ? r.by_building
+          .map(
+            (s) => `<tr>
+              <td>${s.building_id ? esc(s.building_name) : `<span class="muted">${esc(s.building_name)}</span>`}</td>
+              <td class="num">${s.employees}</td>
+              <td class="num">${s.days}</td>
+              <td class="num">${s.records}</td>
+              <td class="num"><strong>${esc(s.hours)}</strong></td>
+              <td class="num">${s.incomplete ? `<span class="badge badge-red">${s.incomplete}</span>` : '0'}</td>
+            </tr>`
+          )
+          .join('')
+      : '<tr><td colspan="6" class="empty">No hay registros en este período.</td></tr>';
+    $('building-summary-foot').innerHTML = r.by_building.length
+      ? `<tr><td>Total</td><td class="num">${r.totals.employees}</td><td></td><td class="num">${r.totals.records}</td><td class="num">${esc(r.totals.hours)}</td><td class="num">${r.totals.incomplete}</td></tr>`
+      : '';
+
     $('detail-body').innerHTML = r.records.length
       ? r.records
           .map(
             (x) => `<tr>
               <td>${esc(x.date_display)}</td>
               <td>${esc(x.employee_name)}</td>
+              <td>${x.building_name ? esc(x.building_name) : NONE}</td>
               <td>${esc(x.entry_time)}</td>
               <td>${exitCell(x)}</td>
               <td class="num">${x.duration ? esc(x.duration) : '—'}</td>
@@ -451,7 +601,7 @@
             </tr>`
           )
           .join('')
-      : '<tr><td colspan="9" class="empty">No hay registros en este período.</td></tr>';
+      : '<tr><td colspan="10" class="empty">No hay registros en este período.</td></tr>';
   }
 
   $('detail-body').addEventListener('click', async (ev) => {
@@ -504,8 +654,15 @@
   async function openRecordDialog(record) {
     editingRecord = record || null;
     const f = $('form-record');
+    try {
+      if (!state.buildings) await fetchBuildings();
+      if (!record && !state.employees.length) await fetchEmployees();
+    } catch (err) {
+      return handleError(err);
+    }
     f.reset();
     $('record-msg').innerHTML = '';
+    $('record-building').innerHTML = options(state.buildings, '— Sin edificio —');
     if (record) {
       $('dlg-record-title').textContent = 'Corregir registro';
       $('record-employee-wrap').hidden = true;
@@ -514,19 +671,14 @@
       f.entry.value = record.entry_input;
       f.exit.value = record.exit_input || '';
       f.note.value = record.note || '';
+      f.building_id.value = record.building_id ?? '';
     } else {
-      try {
-        if (!state.employees.length) await fetchEmployees();
-      } catch (err) {
-        return handleError(err);
-      }
       $('dlg-record-title').textContent = 'Agregar registro manual';
       $('record-employee-wrap').hidden = false;
       $('record-employee-name').hidden = true;
-      $('record-employee').innerHTML = state.employees
-        .map((e) => `<option value="${e.id}">${esc(e.name)}${e.active ? '' : ' (inactivo)'}</option>`)
-        .join('');
+      $('record-employee').innerHTML = options(state.employees);
       if (state.filters?.employee_id) $('record-employee').value = state.filters.employee_id;
+      if (state.filters?.building_id) f.building_id.value = state.filters.building_id;
     }
     $('dlg-record').showModal();
     (record ? f.exit : f.employee_id).focus();
@@ -537,7 +689,12 @@
   $('form-record').addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const f = ev.target;
-    const body = { entry: f.entry.value, exit: f.exit.value || null, note: f.note.value };
+    const body = {
+      entry: f.entry.value,
+      exit: f.exit.value || null,
+      note: f.note.value,
+      building_id: f.building_id.value ? Number(f.building_id.value) : null,
+    };
     try {
       if (editingRecord) {
         await api('PATCH', `/api/admin/records/${editingRecord.id}`, body);

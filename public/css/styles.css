@@ -60,6 +60,8 @@ input:focus, select:focus, textarea:focus, button:focus-visible {
   outline-offset: 1px;
 }
 
+label .hint { font-weight: 400; color: var(--muted); font-size: 0.85rem; }
+
 label.check { display: flex; align-items: center; gap: 0.5rem; font-weight: 400; color: var(--muted); }
 label.check input { width: 1.15rem; height: 1.15rem; margin: 0; }
 
@@ -119,6 +121,7 @@ label.check input { width: 1.15rem; height: 1.15rem; margin: 0; }
 
 .kiosk input { font-size: 1.3rem; padding: 0.75rem; text-align: center; }
 .kiosk #dni { letter-spacing: 3px; }
+.kiosk select { font-size: 1.2rem; padding: 0.75rem; text-align: center; text-align-last: center; }
 
 .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-top: 1rem; }
 
@@ -152,6 +155,7 @@ label.check input { width: 1.15rem; height: 1.15rem; margin: 0; }
 .history ul { list-style: none; padding: 0; margin: 0; }
 .history li { display: flex; justify-content: space-between; gap: 0.5rem; padding: 0.55rem 0; border-bottom: 1px solid var(--border); }
 .history li span:last-child { color: var(--muted); text-align: right; }
+.history .where { display: block; color: var(--muted); }
 
 .kiosk footer { margin-top: 1.5rem; font-size: 0.9rem; }
 .kiosk footer a { color: var(--muted); }
@@ -219,6 +223,9 @@ td .row-actions { display: flex; gap: 0.35rem; justify-content: flex-end; }
 
 .form-inline { display: grid; grid-template-columns: 2fr 1fr auto; gap: 0.75rem; align-items: end; }
 .form-inline label { margin: 0; }
+.form-inline.cols-2 { grid-template-columns: 1fr auto; }
+
+tr.idle td:first-child { color: var(--muted); }
 
 .login-box { max-width: 380px; margin: 10vh auto; }
 
