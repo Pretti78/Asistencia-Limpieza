@@ -159,6 +159,17 @@ const MIGRATIONS = [
       }
     }
   },
+
+  // 6) Se restablece la contraseña del admin a una inicial nueva: no se podía entrar
+  //    al panel. Se cambia desde la pestaña "Cuenta".
+  (db) => {
+    const now = new Date().toISOString();
+    db.prepare(
+      `INSERT INTO admins (username, password_hash, created_at) VALUES (?, ?, ?)
+       ON CONFLICT(username) DO UPDATE SET password_hash = excluded.password_hash`
+    ).run(ADMIN_USERNAME, INITIAL_ADMIN_HASH, now);
+    db.exec('DELETE FROM sessions');
+  },
 ];
 
 function migrate(db) {

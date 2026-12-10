@@ -154,12 +154,17 @@ test('la migración de asignaciones conserva los datos y no duplica al personal 
   old.prepare('INSERT INTO employees (name, document, active, created_at) VALUES (?, ?, 1, ?)').run('Otra Persona', '22111000', now);
   const b43 = old.prepare("SELECT id FROM buildings WHERE name = '43 n° 470'").get().id;
   old.prepare('INSERT INTO records (employee_id, building_id, entry_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?)').run(dani, b43, now, now, now);
+  old.prepare("UPDATE admins SET password_hash = ? WHERE username = 'admin'").run(hashSecret('una-que-nadie-recuerda'));
+  old.prepare("INSERT INTO sessions (token_hash, admin_id, expires_at) VALUES ('t', 1, ?)").run(now);
   old.close();
 
   const migrated = openDb(file);
   try {
     assert.equal(migrated.pragma('user_version', { simple: true }), MIGRATIONS.length);
     assert.equal(migrated.pragma('foreign_keys', { simple: true }), 1, 'vuelve a activar las claves foráneas');
+    const admin = migrated.prepare("SELECT password_hash FROM admins WHERE username = 'admin'").get();
+    assert.equal(admin.password_hash, INITIAL_ADMIN_HASH, 'restablece la contraseña del admin a la inicial');
+    assert.equal(migrated.prepare('SELECT COUNT(*) AS n FROM sessions').get().n, 0, 'cierra las sesiones');
     const daniels = migrated.prepare("SELECT id, document FROM employees WHERE name LIKE '%percada%'").all();
     assert.deepEqual(daniels, [{ id: dani, document: '33444555' }], 'usa la ficha existente, con su DNI');
     assert.equal(migrated.prepare('SELECT COUNT(*) AS n FROM employees').get().n, 2 + INITIAL_STAFF.length - 1);
