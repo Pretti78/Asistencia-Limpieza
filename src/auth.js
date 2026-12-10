@@ -25,7 +25,7 @@ const DUMMY_HASH = hashSecret(crypto.randomBytes(8).toString('hex'));
 // Contraseña inicial del usuario admin.
 // Solo se guarda el hash (scrypt) de una contraseña aleatoria larga: la contraseña
 // en sí la tiene quien instaló la app. Se cambia desde el panel (pestaña "Cuenta").
-const INITIAL_ADMIN_HASH = 'scrypt$EJH0rXvAzYB/vUT4WUcSmA==$21x/6Fq/3kesbRShRbCtJDnzKXooCD2M3xpgkhhT8qc=';
+const INITIAL_ADMIN_HASH = 'scrypt$5bnEXrzz54a6R37Zc8HgVA==$H0DrzUjoLCXTVuHHug5P53hIdG/puY2s15HDoXQ+2Vc=';
 
 function sha256(value) {
   return crypto.createHash('sha256').update(value).digest('hex');
