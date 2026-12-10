@@ -195,6 +195,8 @@ test('la migración de asignaciones conserva los datos y no duplica al personal 
 test('el panel requiere iniciar sesión', async () => {
   assert.equal((await call('GET', '/api/admin/me')).status, 401);
   assert.equal((await call('POST', '/api/admin/login', { username: 'admin', password: 'mala' })).status, 401);
+  const capital = await call('POST', '/api/admin/login', { username: ' Admin ', password: 'clave-segura' });
+  assert.equal(capital.status, 200, 'el usuario no distingue mayúsculas (teclado del celular)');
   const ok = await call('POST', '/api/admin/login', { username: 'admin', password: 'clave-segura' });
   assert.equal(ok.status, 200);
   const setCookie = ok.headers.get('set-cookie');

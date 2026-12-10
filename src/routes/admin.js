@@ -21,7 +21,8 @@ module.exports = function adminRoutes({ db, config }) {
     const password = String(req.body?.password ?? '');
     const key = `${req.ip}|${username.toLowerCase()}`;
     if (loginLimiter.blocked(key)) throw new HttpError(429, 'Demasiados intentos. Esperá 15 minutos.');
-    const admin = db.prepare('SELECT * FROM admins WHERE username = ?').get(username);
+    // Sin distinguir mayúsculas: el teclado del celular suele escribir "Admin".
+    const admin = db.prepare('SELECT * FROM admins WHERE username = ? COLLATE NOCASE').get(username);
     const ok = auth.verifySecret(password, admin ? admin.password_hash : auth.DUMMY_HASH);
     if (!admin || !ok) {
       loginLimiter.fail(key);
